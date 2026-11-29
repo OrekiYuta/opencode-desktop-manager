@@ -171,6 +171,14 @@ const definition = Plugin.define({
     ctx.add(Style, modelTesterCss)
     ctx.add(Style, usageCss)
     ctx.add(Style, rightPhraseCss)
+    ctx.add(TitlebarItem, (): TitlebarItem => ({
+      id: "new-window",
+      label: ctx.t("command.newWindow"),
+      title: `opencode-desktop-manager: ${ctx.t("command.newWindowDescription")}`,
+      icon: "monitor",
+      run: openNewWindow,
+    }))
+
     setupModelTester(ctx)
     setupRightPhrase(ctx)
 
@@ -495,14 +503,6 @@ const definition = Plugin.define({
         if (managerOpen()) managerDialog?.close()
         else openManager()
       },
-    }))
-
-    ctx.add(TitlebarItem, (): TitlebarItem => ({
-      id: "new-window",
-      label: ctx.t("command.newWindow"),
-      title: `opencode-desktop-manager: ${ctx.t("command.newWindowDescription")}`,
-      icon: "monitor",
-      run: openNewWindow,
     }))
 
     const [usageOpen, setUsageOpen] = createSignal(false)
