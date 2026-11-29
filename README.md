@@ -22,6 +22,10 @@ A session management, favorites, Copilot Fusion router, and bilingual writing pl
   - Opens from the titlebar or the command palette (`/right-phrase`). Uses the model and variant currently selected in the session composer; without an open session it uses the OpenCode service default.
   - Generates only on request, supports cancellation and a timeout, and never sends anything automatically. Results can be copied or inserted into the composer for review.
   - Does not save history and does not read the current conversation, project files, or clipboard.
+- **New Window (GUI Plugin):**
+  - Adds a **New Window** button in the titlebar beside **Session Manager**, plus a **New Window** command in the command palette.
+  - Triggers the desktop app's built-in `Ctrl+Shift+N` (`Cmd+Shift+N` on macOS) action, so several sessions can run side by side, one per window.
+  - Replays the app's own shortcut instead of using private window APIs.
 - **Session Manager (GUI Plugin):**
   - **Session Header (☆ / ★):** Click **☆ Favorite this session** in the timeline header to save the session. The button toggles to **★ Favorited**; click again to unfavorite. Compact headers show only the star. Each session tracks its own state.
   - **Titlebar Entry:** A persistent **Session Manager** button in the window titlebar opens the floating manager dialog directly, without navigating to Settings.

@@ -43,6 +43,8 @@ const definition = Plugin.define({
       "command.unpinCurrent": "Unfavorite current session",
       "command.clear": "Clear unfavorited sessions",
       "command.openManager": "Open Session Manager",
+      "command.newWindow": "New Window",
+      "command.newWindowDescription": "Open another window to use two sessions side by side",
       "command.openCopilotUsage": "Open GitHub Copilot Usage",
       "usage.title": "GitHub Copilot Usage",
       "usage.description": "Account-wide Copilot usage",
@@ -452,6 +454,37 @@ const definition = Plugin.define({
       })
     }
 
+    /**
+     * Opens a new desktop window through the app's own New Window action.
+     * The app handles its menu accelerators from a document keydown listener, so replaying
+     * the shortcut is enough and keeps this feature independent of private window APIs.
+     */
+    function openNewWindow() {
+      const press = (init: KeyboardEventInit) =>
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "n",
+            code: "KeyN",
+            shiftKey: true,
+            bubbles: true,
+            cancelable: true,
+            ...init,
+          }),
+        )
+      // Windows and Linux, and the app's in-app menu fallback, use Ctrl+Shift+N.
+      press({ ctrlKey: true })
+      // macOS also maps the native New Window menu item to Cmd+Shift+N.
+      if (ctx.desktop?.os === "macos") press({ metaKey: true })
+    }
+
+    ctx.add(Command, () => ({
+      id: "open-new-window",
+      title: ctx.t("command.newWindow"),
+      description: ctx.t("command.newWindowDescription"),
+      group: ctx.t("command.group"),
+      run: openNewWindow,
+    }))
+
     ctx.add(TitlebarItem, (): TitlebarItem => ({
       id: "session-manager",
       label: ctx.t("settings.title"),
@@ -462,6 +495,14 @@ const definition = Plugin.define({
         if (managerOpen()) managerDialog?.close()
         else openManager()
       },
+    }))
+
+    ctx.add(TitlebarItem, (): TitlebarItem => ({
+      id: "new-window",
+      label: ctx.t("command.newWindow"),
+      title: `opencode-desktop-manager: ${ctx.t("command.newWindowDescription")}`,
+      icon: "monitor",
+      run: openNewWindow,
     }))
 
     const [usageOpen, setUsageOpen] = createSignal(false)
