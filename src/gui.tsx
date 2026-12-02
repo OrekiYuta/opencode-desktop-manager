@@ -2,6 +2,7 @@ import { Schema } from "effect"
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
 import {
   Command,
+  Panel,
   Plugin,
   Slot,
   Store,
@@ -32,6 +33,8 @@ import { formatUsageDate, isCreditQuota, usedPercentage } from "./github-copilot
 import usageCss from "./github-copilot-usage/usage.css?inline"
 import rightPhraseCss from "./right-phrase/right-phrase.css?inline"
 import { setupRightPhrase } from "./right-phrase/index"
+import { DiagnosticsPanel } from "./request-diagnostics/panel"
+import diagnosticsCss from "./request-diagnostics/diagnostics.css?inline"
 
 const PAGE_SIZE = 100
 
@@ -171,6 +174,7 @@ const definition = Plugin.define({
     ctx.add(Style, modelTesterCss)
     ctx.add(Style, usageCss)
     ctx.add(Style, rightPhraseCss)
+    ctx.add(Style, diagnosticsCss)
     ctx.add(TitlebarItem, (): TitlebarItem => ({
       id: "new-window",
       label: ctx.t("command.newWindow"),
@@ -281,6 +285,27 @@ const definition = Plugin.define({
         />
       ),
     })
+
+    const reg: Panel = {
+      id: "diagnostics",
+      region: "side",
+      width: 400,
+      list: (input) => [
+        {
+          id: "diagnostics-tab",
+          title: "请求记录与诊断",
+          icon: "pulse",
+        },
+      ],
+      render: (props) => (
+        <DiagnosticsPanel
+          client={ctx.client}
+          sessionID={props.session.id}
+          signal={ctx.signal}
+        />
+      ),
+    }
+    ctx.add(Panel, reg)
 
     async function listAllVisibleRootSessions(signal: AbortSignal): Promise<SessionInfo[]> {
       const sessions: SessionInfo[] = []
@@ -1093,6 +1118,17 @@ const definition = Plugin.define({
         </ui.Dialog>
       )
     }
+    ctx.add(Command, () => ({
+      id: "open-request-diagnostics",
+      title: "查看当前会话请求诊断与时间线",
+      group: "请求诊断",
+      run: () => {
+        const session = ctx.sessions.current()
+        if (session) {
+          ctx.layout.open("diagnostics:diagnostics-tab", session)
+        }
+      },
+    }))
   },
 })
 

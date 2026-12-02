@@ -1,0 +1,286 @@
+import { For, Show, createSignal, onCleanup, onMount } from "solid-js"
+import { DiagnosticsRpc } from "./rpc.js"
+import type { RequestDiagnosticsRecord, DiagnosticsSummaryResult } from "./types.js"
+
+export interface DiagnosticsPanelProps {
+  client: any
+  sessionID: string
+  signal: AbortSignal
+}
+
+export function DiagnosticsPanel(props: DiagnosticsPanelProps) {
+  const [summary, setSummary] = createSignal<DiagnosticsSummaryResult>({
+    records: [],
+    failedCount: 0,
+    successCount: 0,
+    totalCount: 0,
+  })
+  const [filter, setFilter] = createSignal<"all" | "fail" | "success">("all")
+  const [selectedRecord, setSelectedRecord] = createSignal<RequestDiagnosticsRecord | null>(null)
+  const [loading, setLoading] = createSignal(false)
+
+  async function loadData() {
+    if (!props.sessionID || props.signal.aborted) return
+    try {
+      setLoading(true)
+      const res = (await props.client.rpc(DiagnosticsRpc).listBySession(
+        { sessionID: props.sessionID },
+        { signal: props.signal },
+      )) as DiagnosticsSummaryResult
+      if (res) {
+        setSummary(res)
+      }
+    } catch {
+      // Ignore background fetch error
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function clearData() {
+    if (!props.sessionID || props.signal.aborted) return
+    try {
+      await props.client.rpc(DiagnosticsRpc).clearBySession(
+        { sessionID: props.sessionID },
+        { signal: props.signal },
+      )
+      setSummary({
+        records: [],
+        failedCount: 0,
+        successCount: 0,
+        totalCount: 0,
+      })
+      setSelectedRecord(null)
+    } catch {}
+  }
+
+  onMount(() => {
+    void loadData()
+    const interval = setInterval(() => {
+      void loadData()
+    }, 3000)
+    onCleanup(() => clearInterval(interval))
+  })
+
+  const visibleRecords = () => {
+    const records = summary().records
+    const f = filter()
+    if (f === "all") return records
+    return records.filter((r) => r.status === f)
+  }
+
+  function formatTime(ts: number) {
+    const d = new Date(ts)
+    const pad = (n: number) => n.toString().padStart(2, "0")
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  }
+
+  function formatDuration(ms?: number) {
+    if (ms === undefined || ms === null) return "未知"
+    if (ms < 1000) return `${ms} ms`
+    return `${(ms / 1000).toFixed(1)} s`
+  }
+
+  function formatSize(bytes?: number) {
+    if (bytes === undefined || bytes === null) return "未获取到"
+    if (bytes < 1024) return `${bytes} B`
+    return `${(bytes / 1024).toFixed(1)} KB`
+  }
+
+  return (
+    <div class="req-diag-panel">
+      <div class="req-diag-scroll">
+        <Show
+          when={selectedRecord()}
+          fallback={
+            <div>
+              <div class="req-diag-head">
+                <div>
+                  <h2 class="req-diag-title">请求时间线</h2>
+                  <p class="req-diag-subtitle">当前会话的模型请求与诊断记录</p>
+                </div>
+                <div class="req-diag-actions">
+                  <button
+                    class="req-diag-action-btn"
+                    onClick={() => void loadData()}
+                    disabled={loading()}
+                  >
+                    刷新
+                  </button>
+                  <button
+                    class="req-diag-action-btn"
+                    onClick={() => void clearData()}
+                  >
+                    清空
+                  </button>
+                </div>
+              </div>
+
+              <div class="req-diag-summary">
+                <div class="req-diag-summary-item">
+                  <span class="req-diag-summary-label">全部请求</span>
+                  <span class="req-diag-summary-val">{summary().totalCount}</span>
+                </div>
+                <div class="req-diag-summary-item">
+                  <span class="req-diag-summary-label">成功</span>
+                  <span class="req-diag-summary-val">{summary().successCount}</span>
+                </div>
+                <div class="req-diag-summary-item">
+                  <span class="req-diag-summary-label">失败</span>
+                  <span class="req-diag-summary-val failed">{summary().failedCount}</span>
+                </div>
+              </div>
+
+              <div class="req-diag-filters">
+                <button
+                  class={`req-diag-filter-btn ${filter() === "all" ? "active" : ""}`}
+                  onClick={() => setFilter("all")}
+                >
+                  全部
+                </button>
+                <button
+                  class={`req-diag-filter-btn ${filter() === "fail" ? "active" : ""}`}
+                  onClick={() => setFilter("fail")}
+                >
+                  失败
+                </button>
+                <button
+                  class={`req-diag-filter-btn ${filter() === "success" ? "active" : ""}`}
+                  onClick={() => setFilter("success")}
+                >
+                  成功
+                </button>
+              </div>
+
+              <Show
+                when={visibleRecords().length > 0}
+                fallback={<div class="req-diag-empty">暂无相关请求记录</div>}
+              >
+                <ol class="req-diag-timeline">
+                  <For each={visibleRecords()}>
+                    {(record) => (
+                      <li class="req-diag-timeline-item">
+                        <span class={`req-diag-dot ${record.status}`} />
+                        <button
+                          class={`req-diag-item-btn ${record.status}`}
+                          onClick={() => setSelectedRecord(record)}
+                        >
+                          <div class="req-diag-item-top">
+                            <span class={`req-diag-status-pill ${record.status}`}>
+                              {record.status === "fail"
+                                ? "FAIL · 失败"
+                                : record.status === "success"
+                                ? "SUCCESS · 成功"
+                                : "PENDING · 处理中"}
+                            </span>
+                            <span class="req-diag-time">{formatTime(record.startTime)}</span>
+                          </div>
+                          <div class="req-diag-model">{record.model.id}</div>
+                          <div class="req-diag-item-meta">
+                            <span>{record.model.provider}</span>
+                            <span>{formatDuration(record.durationMs)}</span>
+                          </div>
+                          <Show when={record.error}>
+                            <div class="req-diag-reason-short">
+                              {record.error?.message || record.error?.type}
+                            </div>
+                          </Show>
+                        </button>
+                      </li>
+                    )}
+                  </For>
+                </ol>
+              </Show>
+            </div>
+          }
+        >
+          {(r) => (
+            <div>
+              <button class="req-diag-back-btn" onClick={() => setSelectedRecord(null)}>
+                ← 返回时间线
+              </button>
+
+              <div class="req-diag-detail-head">
+                <span class={`req-diag-status-badge ${r().status}`}>
+                  {r().status === "fail" ? "FAIL · 失败" : r().status === "success" ? "SUCCESS · 成功" : "PENDING"}
+                </span>
+                <span class="req-diag-time">{formatTime(r().startTime)}</span>
+              </div>
+
+              <h2 class="req-diag-detail-title">
+                {r().status === "fail"
+                  ? r().error?.type || "请求失败"
+                  : "请求已完成"}
+              </h2>
+              <div class="req-diag-detail-sub">
+                {r().model.provider} / {r().model.id}
+              </div>
+
+              <div class="req-diag-section">
+                <h3 class="req-diag-section-title">请求信息</h3>
+                <dl class="req-diag-kv-list">
+                  <dt class="req-diag-kv-label">模型</dt>
+                  <dd class="req-diag-kv-val">{r().model.id}</dd>
+                  <dt class="req-diag-kv-label">服务商</dt>
+                  <dd class="req-diag-kv-val">{r().model.provider}</dd>
+                  <dt class="req-diag-kv-label">请求类型</dt>
+                  <dd class="req-diag-kv-val">{r().kind}</dd>
+                  <dt class="req-diag-kv-label">耗时</dt>
+                  <dd class="req-diag-kv-val">{formatDuration(r().durationMs)}</dd>
+                  <dt class="req-diag-kv-label">HTTP 状态</dt>
+                  <dd class="req-diag-kv-val req-diag-mono">
+                    {r().http?.status !== undefined
+                      ? `${r().http?.status} ${r().http?.statusText || ""}`.trim()
+                      : "未获取到"}
+                  </dd>
+                  <dt class="req-diag-kv-label">请求大小</dt>
+                  <dd class="req-diag-kv-val">{formatSize(r().http?.requestSize)}</dd>
+                  <dt class="req-diag-kv-label">尝试轮次</dt>
+                  <dd class="req-diag-kv-val">第 {r().attempt} 次尝试</dd>
+                </dl>
+              </div>
+
+              <Show when={r().error}>
+                <div class="req-diag-section">
+                  <h3 class="req-diag-section-title">错误原因与详情</h3>
+                  <dl class="req-diag-kv-list">
+                    <dt class="req-diag-kv-label">错误类型</dt>
+                    <dd class="req-diag-kv-val req-diag-mono">{r().error?.type}</dd>
+                    <Show when={r().error?.retryAfterMs}>
+                      <dt class="req-diag-kv-label">重试冷却</dt>
+                      <dd class="req-diag-kv-val">{r().error?.retryAfterMs} ms</dd>
+                    </Show>
+                  </dl>
+                  <div class="req-diag-box error" style={{ "margin-top": "8px" }}>
+                    {r().error?.message}
+                  </div>
+                  <Show when={r().error?.responseBody}>
+                    <div style={{ "margin-top": "8px" }}>
+                      <div class="req-diag-kv-label" style={{ "margin-bottom": "4px" }}>
+                        上游原始响应体:
+                      </div>
+                      <div class="req-diag-box error">
+                        {r().error?.responseBody}
+                      </div>
+                    </div>
+                  </Show>
+                </div>
+              </Show>
+
+              <Show when={r().retryDecision}>
+                <div class="req-diag-section">
+                  <h3 class="req-diag-section-title">重试判定</h3>
+                  <div class="req-diag-box">
+                    {r().retryDecision?.retry
+                      ? `OpenCode 决定重试，延迟: ${r().retryDecision?.delay ?? 0} ms`
+                      : "OpenCode 决定不重试"}
+                  </div>
+                </div>
+              </Show>
+            </div>
+          )}
+        </Show>
+      </div>
+    </div>
+  )
+}

@@ -1161,6 +1161,277 @@ var UsageService = class {
   }
 };
 
+// src/request-diagnostics/rpc.ts
+import { Rpc as Rpc2 } from "@opencode/plugin/rpc";
+var DiagnosticsRpc = Rpc2.define({
+  id: "request-diagnostics",
+  events: {},
+  methods: {
+    listBySession: {
+      input: {
+        type: "object",
+        properties: {
+          sessionID: { type: "string" }
+        },
+        required: ["sessionID"],
+        additionalProperties: false
+      },
+      output: {
+        type: "object",
+        properties: {
+          records: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string" },
+                sessionID: { type: "string" },
+                status: { type: "string", enum: ["pending", "success", "fail"] },
+                startTime: { type: "number" },
+                endTime: { type: ["number", "null"] },
+                durationMs: { type: ["number", "null"] },
+                model: {
+                  type: "object",
+                  properties: {
+                    provider: { type: "string" },
+                    id: { type: "string" }
+                  },
+                  required: ["provider", "id"],
+                  additionalProperties: false
+                },
+                agent: { type: ["string", "null"] },
+                kind: { type: "string" },
+                http: {
+                  anyOf: [
+                    { type: "null" },
+                    {
+                      type: "object",
+                      properties: {
+                        method: { type: ["string", "null"] },
+                        url: { type: ["string", "null"] },
+                        status: { type: ["number", "null"] },
+                        statusText: { type: ["string", "null"] },
+                        requestSize: { type: ["number", "null"] }
+                      }
+                    }
+                  ]
+                },
+                error: {
+                  anyOf: [
+                    { type: "null" },
+                    {
+                      type: "object",
+                      properties: {
+                        type: { type: "string" },
+                        message: { type: "string" },
+                        status: { type: ["number", "null"] },
+                        responseBody: { type: ["string", "null"] },
+                        retryAfterMs: { type: ["number", "null"] }
+                      },
+                      required: ["type", "message"]
+                    }
+                  ]
+                },
+                attempt: { type: "number" },
+                retryDecision: {
+                  anyOf: [
+                    { type: "null" },
+                    {
+                      type: "object",
+                      properties: {
+                        retry: { type: "boolean" },
+                        delay: { type: ["number", "null"] }
+                      },
+                      required: ["retry"]
+                    }
+                  ]
+                }
+              },
+              required: ["id", "sessionID", "status", "startTime", "model", "kind", "attempt"]
+            }
+          },
+          failedCount: { type: "number" },
+          successCount: { type: "number" },
+          totalCount: { type: "number" }
+        },
+        required: ["records", "failedCount", "successCount", "totalCount"]
+      }
+    },
+    clearBySession: {
+      input: {
+        type: "object",
+        properties: {
+          sessionID: { type: "string" }
+        },
+        required: ["sessionID"],
+        additionalProperties: false
+      },
+      output: {
+        type: "object",
+        properties: {
+          cleared: { type: "boolean" }
+        },
+        required: ["cleared"]
+      }
+    }
+  }
+});
+
+// src/request-diagnostics/service.ts
+var MAX_RECORDS_PER_SESSION = 50;
+var RequestDiagnosticsService = class {
+  constructor(ctx) {
+    this.ctx = ctx;
+  }
+  ctx;
+  recordsBySession = /* @__PURE__ */ new Map();
+  activeRequestBySession = /* @__PURE__ */ new Map();
+  async setupHooks() {
+    const unsubs = [];
+    try {
+      const unsubModelReq = await this.ctx.session.hook("model.request", async (event) => {
+        const id = `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const record2 = {
+          id,
+          sessionID: event.sessionID,
+          status: "pending",
+          startTime: Date.now(),
+          model: {
+            provider: event.model.provider,
+            id: event.model.id
+          },
+          agent: event.agent,
+          kind: event.kind,
+          attempt: 1
+        };
+        this.activeRequestBySession.set(event.sessionID, record2);
+        this.addRecord(event.sessionID, record2);
+      });
+      if (unsubModelReq) unsubs.push(unsubModelReq);
+    } catch (e) {
+    }
+    try {
+      const unsubHttpReq = await this.ctx.session.hook("http.request", async (event) => {
+        let active = this.activeRequestBySession.get(event.sessionID);
+        if (!active) {
+          active = {
+            id: `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            sessionID: event.sessionID,
+            status: "pending",
+            startTime: Date.now(),
+            model: {
+              provider: event.model.provider,
+              id: event.model.id
+            },
+            agent: event.agent,
+            kind: event.kind,
+            attempt: 1
+          };
+          this.activeRequestBySession.set(event.sessionID, active);
+          this.addRecord(event.sessionID, active);
+        }
+        let requestSize;
+        try {
+          const cl = event.request.headers?.get("content-length");
+          if (cl) requestSize = parseInt(cl, 10);
+        } catch {
+        }
+        active.http = {
+          method: event.request.method,
+          url: event.request.url,
+          requestSize
+        };
+      });
+      if (unsubHttpReq) unsubs.push(unsubHttpReq);
+    } catch (e) {
+    }
+    try {
+      const unsubHttpRes = await this.ctx.session.hook("http.response", async (event) => {
+        const active = this.activeRequestBySession.get(event.sessionID);
+        if (active) {
+          active.endTime = Date.now();
+          active.durationMs = active.endTime - active.startTime;
+          if (!active.http) {
+            active.http = {};
+          }
+          active.http.status = event.response.status;
+          active.http.statusText = event.response.statusText;
+          if (event.response.ok) {
+            active.status = "success";
+          } else {
+            active.status = "fail";
+          }
+        }
+      });
+      if (unsubHttpRes) unsubs.push(unsubHttpRes);
+    } catch (e) {
+    }
+    try {
+      const unsubRetry = await this.ctx.session.hook("retry", async (event) => {
+        const active = this.activeRequestBySession.get(event.sessionID);
+        if (active) {
+          active.status = "fail";
+          active.endTime = Date.now();
+          active.durationMs = active.endTime - active.startTime;
+          active.attempt = event.attempt;
+          active.error = {
+            type: event.error.type,
+            message: event.error.message,
+            status: event.error.status,
+            responseBody: event.error.response?.body,
+            retryAfterMs: event.error.retryAfterMs
+          };
+          active.retryDecision = {
+            retry: event.decision.retry,
+            delay: event.decision.retry ? event.decision.delay : void 0
+          };
+        }
+      });
+      if (unsubRetry) unsubs.push(unsubRetry);
+    } catch (e) {
+    }
+    return async () => {
+      for (const unsub of unsubs) {
+        try {
+          await unsub.dispose();
+        } catch {
+        }
+      }
+    };
+  }
+  addRecord(sessionID, record2) {
+    let list = this.recordsBySession.get(sessionID);
+    if (!list) {
+      list = [];
+      this.recordsBySession.set(sessionID, list);
+    }
+    list.unshift(record2);
+    if (list.length > MAX_RECORDS_PER_SESSION) {
+      list.length = MAX_RECORDS_PER_SESSION;
+    }
+  }
+  getBySession(sessionID) {
+    const records = this.recordsBySession.get(sessionID) ?? [];
+    let failedCount = 0;
+    let successCount = 0;
+    for (const r of records) {
+      if (r.status === "fail") failedCount++;
+      else if (r.status === "success") successCount++;
+    }
+    return {
+      records,
+      failedCount,
+      successCount,
+      totalCount: records.length
+    };
+  }
+  clearBySession(sessionID) {
+    this.recordsBySession.delete(sessionID);
+    this.activeRequestBySession.delete(sessionID);
+    return true;
+  }
+};
+
 // src/index.ts
 var index_default = Plugin2.define({
   id: github_copilot_fusion_default.id,
@@ -1169,7 +1440,21 @@ var index_default = Plugin2.define({
     await ctx.rpc.register(UsageRpc, {
       get: async (input) => usage.get(input)
     });
-    return github_copilot_fusion_default.setup(ctx);
+    const diagnostics = new RequestDiagnosticsService(ctx);
+    const teardownHooks = await diagnostics.setupHooks();
+    await ctx.rpc.register(DiagnosticsRpc, {
+      listBySession: async (input) => diagnostics.getBySession(input.sessionID),
+      clearBySession: async (input) => ({
+        cleared: diagnostics.clearBySession(input.sessionID)
+      })
+    });
+    const fusionTeardown = await github_copilot_fusion_default.setup(ctx);
+    return async () => {
+      await teardownHooks?.();
+      if (typeof fusionTeardown === "function") {
+        await fusionTeardown();
+      }
+    };
   }
 });
 export {
