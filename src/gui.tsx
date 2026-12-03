@@ -2,6 +2,8 @@ import { Schema } from "effect"
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
 import {
   Command,
+  MenuItem,
+  Panel,
   Plugin,
   Slot,
   Store,
@@ -34,6 +36,8 @@ import { formatUsageDate, isCreditQuota, usedPercentage } from "./github-copilot
 import usageCss from "./github-copilot-usage/usage.css?inline"
 import rightPhraseCss from "./right-phrase/right-phrase.css?inline"
 import { setupRightPhrase } from "./right-phrase/index"
+import { DiagnosticsPanel } from "./request-diagnostics/panel"
+import diagnosticsCss from "./request-diagnostics/diagnostics.css?inline"
 import { WorkBuddyRpc, type WorkBuddySummaryResult } from "./workbuddy/rpc"
 import { WorkBuddyDialog } from "./workbuddy/dialog"
 import workbuddyCss from "./workbuddy/workbuddy.css?inline"
@@ -199,6 +203,7 @@ const definition = Plugin.define({
     ctx.add(Style, modelTesterCss)
     ctx.add(Style, usageCss)
     ctx.add(Style, rightPhraseCss)
+    ctx.add(Style, diagnosticsCss)
     ctx.add(Style, workbuddyCss)
     ctx.add(TitlebarItem, (): TitlebarItem => ({
       id: "new-window",
@@ -325,6 +330,28 @@ const definition = Plugin.define({
         </div>
       ),
     })
+
+    const reg: Panel = {
+      id: "diagnostics",
+      region: "side",
+      width: 400,
+      list: (input) =>
+        input.open.includes("diagnostics-tab")
+          ? [
+              {
+                id: "diagnostics-tab",
+                title: "Request diagnostics",
+                icon: "outline-list-changelog",
+              },
+            ]
+          : [],
+      render: (props) => (
+        <DiagnosticsPanel
+          session={() => props.session}
+        />
+      ),
+    }
+    ctx.add(Panel, reg)
 
     async function listAllVisibleRootSessions(signal: AbortSignal): Promise<SessionInfo[]> {
       const sessions: SessionInfo[] = []
@@ -1245,6 +1272,45 @@ const definition = Plugin.define({
         </ui.Dialog>
       )
     }
+    const diagnosticsKey = "opencode-desktop-manager:diagnostics-tab"
+
+    function openDiagnostics(session?: MountedSession) {
+      const target = session ?? ctx.sessions.current()
+      if (target) ctx.layout.toggle(diagnosticsKey, target)
+    }
+
+    ctx.add(Command, () => ({
+      id: "open-request-diagnostics",
+      title: "Open request diagnostics for this session",
+      group: "Request diagnostics",
+      run: () => openDiagnostics(),
+    }))
+
+    ctx.add(MenuItem, {
+      menu: "session.panel",
+      id: "request-diagnostics",
+      title: "Request diagnostics",
+      icon: "outline-list-changelog",
+      run: () => openDiagnostics(),
+    })
+
+    ctx.add(Slot, {
+      at: "session.header",
+      render: (input) => (
+        <button
+          type="button"
+          class="odm-favorite-button req-diag-header-button"
+          aria-label="Request diagnostics"
+          title="Request diagnostics"
+          onClick={() => openDiagnostics(input.session)}
+        >
+          <span aria-hidden="true"><ctx.ui.Icon name="outline-list-changelog" size="small" /></span>
+          <Show when={!input.compact}>
+            <span>Request diagnostics</span>
+          </Show>
+        </button>
+      ),
+    })
   },
 })
 

@@ -1161,8 +1161,424 @@ var UsageService = class {
   }
 };
 
-// src/workbuddy/rpc.ts
+// src/request-diagnostics/rpc.ts
 import { Rpc as Rpc2 } from "@opencode/plugin/rpc";
+var DiagnosticsRpc = Rpc2.define({
+  id: "request-diagnostics",
+  events: {},
+  methods: {
+    listBySession: {
+      input: {
+        type: "object",
+        properties: {
+          sessionID: { type: "string" }
+        },
+        required: ["sessionID"],
+        additionalProperties: false
+      },
+      output: {
+        type: "object",
+        properties: {
+          monitoring: { type: "string", enum: ["active", "partial", "unavailable"] },
+          records: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string" },
+                sessionID: { type: "string" },
+                status: { type: "string", enum: ["pending", "success", "fail"] },
+                startTime: { type: "number" },
+                endTime: { type: ["number", "null"] },
+                durationMs: { type: ["number", "null"] },
+                model: {
+                  type: "object",
+                  properties: {
+                    provider: { type: "string" },
+                    id: { type: "string" }
+                  },
+                  required: ["provider", "id"],
+                  additionalProperties: false
+                },
+                agent: { type: ["string", "null"] },
+                kind: { type: "string" },
+                http: {
+                  anyOf: [
+                    { type: "null" },
+                    {
+                      type: "object",
+                      properties: {
+                        method: { type: ["string", "null"] },
+                        url: { type: ["string", "null"] },
+                        status: { type: ["number", "null"] },
+                        statusText: { type: ["string", "null"] },
+                        requestSize: { type: ["number", "null"] }
+                      }
+                    }
+                  ]
+                },
+                error: {
+                  anyOf: [
+                    { type: "null" },
+                    {
+                      type: "object",
+                      properties: {
+                        type: { type: "string" },
+                        message: { type: "string" },
+                        status: { type: ["number", "null"] },
+                        responseBody: { type: ["string", "null"] },
+                        retryAfterMs: { type: ["number", "null"] }
+                      },
+                      required: ["type", "message"]
+                    }
+                  ]
+                },
+                attempt: { type: "number" },
+                retryDecision: {
+                  anyOf: [
+                    { type: "null" },
+                    {
+                      type: "object",
+                      properties: {
+                        retry: { type: "boolean" },
+                        delay: { type: ["number", "null"] }
+                      },
+                      required: ["retry"]
+                    }
+                  ]
+                },
+                attempts: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      attempt: { type: "number" },
+                      status: { type: "string", enum: ["pending", "success", "fail"] },
+                      startTime: { type: ["number", "null"] },
+                      endTime: { type: ["number", "null"] },
+                      durationMs: { type: ["number", "null"] },
+                      http: {
+                        anyOf: [
+                          { type: "null" },
+                          {
+                            type: "object",
+                            properties: {
+                              method: { type: ["string", "null"] },
+                              status: { type: ["number", "null"] },
+                              statusText: { type: ["string", "null"] },
+                              requestSize: { type: ["number", "null"] }
+                            }
+                          }
+                        ]
+                      },
+                      error: {
+                        anyOf: [
+                          { type: "null" },
+                          {
+                            type: "object",
+                            properties: {
+                              type: { type: "string" },
+                              message: { type: "string" },
+                              status: { type: ["number", "null"] },
+                              retryAfterMs: { type: ["number", "null"] }
+                            },
+                            required: ["type", "message"]
+                          }
+                        ]
+                      },
+                      retry: {
+                        anyOf: [
+                          { type: "null" },
+                          {
+                            type: "object",
+                            properties: { delay: { type: ["number", "null"] } }
+                          }
+                        ]
+                      }
+                    },
+                    required: ["attempt", "status"]
+                  }
+                }
+              },
+              required: ["id", "sessionID", "status", "startTime", "model", "kind", "attempt"]
+            }
+          },
+          failedCount: { type: "number" },
+          successCount: { type: "number" },
+          totalCount: { type: "number" }
+        },
+        required: ["monitoring", "records", "failedCount", "successCount", "totalCount"]
+      }
+    },
+    clearBySession: {
+      input: {
+        type: "object",
+        properties: {
+          sessionID: { type: "string" }
+        },
+        required: ["sessionID"],
+        additionalProperties: false
+      },
+      output: {
+        type: "object",
+        properties: {
+          cleared: { type: "boolean" }
+        },
+        required: ["cleared"]
+      }
+    }
+  }
+});
+
+// src/request-diagnostics/service.ts
+var MAX_RECORDS_PER_SESSION = 50;
+var RequestDiagnosticsService = class {
+  recordsBySession = /* @__PURE__ */ new Map();
+  recordByRequest = /* @__PURE__ */ new WeakMap();
+  requestAssociatedRecords = /* @__PURE__ */ new WeakSet();
+  hookCount = 0;
+  ctx;
+  constructor(ctx) {
+    this.ctx = ctx;
+  }
+  async setupHooks() {
+    const unsubs = [];
+    try {
+      const unsubModelReq = await this.ctx.session.hook("model.request", async (event) => {
+        this.observe(() => {
+          if (!this.isValidIdentity(event.sessionID, event.model, event.kind)) return;
+          const record2 = this.createRecord(event.sessionID, event.agent, event.model, event.kind);
+          this.addRecord(event.sessionID, record2);
+        });
+      });
+      if (unsubModelReq) unsubs.push(unsubModelReq);
+    } catch {
+    }
+    try {
+      const unsubHttpReq = await this.ctx.session.hook("http.request", async (event) => {
+        this.observe(() => {
+          if (!this.isValidIdentity(event.sessionID, event.model, event.kind)) return;
+          const request = event.request;
+          if (!request || typeof request !== "object") return;
+          const candidates = (this.recordsBySession.get(event.sessionID) ?? []).filter(
+            (candidate) => candidate.status === "pending" && !this.requestAssociatedRecords.has(candidate) && candidate.kind === event.kind && candidate.model.provider === event.model.providerID && candidate.model.id === event.model.id
+          );
+          const record2 = candidates[candidates.length - 1] ?? this.createRecord(event.sessionID, event.agent, event.model, event.kind);
+          if (!this.recordsBySession.get(event.sessionID)?.includes(record2)) {
+            this.addRecord(event.sessionID, record2);
+          }
+          this.requestAssociatedRecords.add(record2);
+          let requestSize;
+          try {
+            const value = request.headers?.get("content-length");
+            if (value) {
+              const parsed = Number(value);
+              if (Number.isFinite(parsed) && parsed >= 0) requestSize = parsed;
+            }
+          } catch {
+          }
+          record2.http = {
+            ...record2.http,
+            ...typeof request.method === "string" ? { method: request.method } : {},
+            // Deliberately omit the raw URL: query strings and path segments can contain secrets.
+            ...requestSize !== void 0 ? { requestSize } : {}
+          };
+          let attempt = record2.attempts?.find((entry) => entry.attempt === record2.attempt);
+          if (!attempt) {
+            attempt = { attempt: record2.attempt, status: "pending", startTime: Date.now() };
+            record2.attempts = [...record2.attempts ?? [], attempt];
+          }
+          attempt.status = "pending";
+          attempt.startTime ??= Date.now();
+          attempt.http = { ...record2.http };
+          this.recordByRequest.set(request, { record: record2, attempt });
+        });
+      });
+      if (unsubHttpReq) unsubs.push(unsubHttpReq);
+    } catch {
+    }
+    try {
+      const unsubHttpRes = await this.ctx.session.hook("http.response", async (event) => {
+        this.observe(() => {
+          if (!this.isValidIdentity(event.sessionID, event.model, event.kind) || !event.request || !event.response) return;
+          let association = this.recordByRequest.get(event.request);
+          if (!association) {
+            const candidates = (this.recordsBySession.get(event.sessionID) ?? []).filter(
+              (candidate) => candidate.status === "pending" && this.requestAssociatedRecords.has(candidate) && candidate.kind === event.kind && candidate.model.provider === event.model.providerID && candidate.model.id === event.model.id
+            );
+            if (candidates.length === 1) {
+              const record3 = candidates[0];
+              let attempt2 = record3.attempts?.find((entry) => entry.attempt === record3.attempt);
+              if (!attempt2) {
+                attempt2 = { attempt: record3.attempt, status: "pending", startTime: Date.now() };
+                record3.attempts = [...record3.attempts ?? [], attempt2];
+              }
+              association = { record: record3, attempt: attempt2 };
+              this.recordByRequest.set(event.request, association);
+            }
+          }
+          if (!association || association.record.sessionID !== event.sessionID) return;
+          const { record: record2, attempt } = association;
+          const status = event.response.status;
+          const ok = event.response.ok;
+          if (typeof status === "number" && Number.isFinite(status)) {
+            record2.http = {
+              ...record2.http,
+              status,
+              ...typeof event.response.statusText === "string" ? { statusText: event.response.statusText } : {}
+            };
+          }
+          const endTime = Date.now();
+          record2.endTime = endTime;
+          record2.durationMs = Math.max(0, endTime - record2.startTime);
+          record2.status = ok === true ? "success" : "fail";
+          if (ok === true) delete record2.error;
+          attempt.status = record2.status;
+          attempt.endTime = endTime;
+          attempt.durationMs = Math.max(0, endTime - (attempt.startTime ?? record2.startTime));
+          attempt.http = { ...attempt.http, ...record2.http };
+        });
+      });
+      if (unsubHttpRes) unsubs.push(unsubHttpRes);
+    } catch {
+    }
+    try {
+      const unsubRetry = await this.ctx.session.hook("retry", async (event) => {
+        this.observe(() => {
+          if (typeof event.sessionID !== "string" || !this.isModelRef(event.model)) return;
+          const candidates = (this.recordsBySession.get(event.sessionID) ?? []).filter(
+            (record3) => (record3.status === "pending" || record3.status === "fail") && record3.model.provider === event.model.providerID && record3.model.id === event.model.id
+          );
+          if (candidates.length !== 1) return;
+          const record2 = candidates[0];
+          const decision = event.decision;
+          if (!decision || typeof decision.retry !== "boolean") return;
+          const eventAttempt = typeof event.attempt === "number" && Number.isFinite(event.attempt) && event.attempt > 0 ? Math.floor(event.attempt) : record2.attempt;
+          const completedAttemptNumber = decision.retry ? Math.max(1, eventAttempt - 1) : eventAttempt;
+          let attempt = record2.attempts?.find((entry) => entry.attempt === completedAttemptNumber);
+          if (!attempt) {
+            attempt = { attempt: completedAttemptNumber, status: "pending", startTime: record2.startTime };
+            record2.attempts = [...record2.attempts ?? [], attempt].sort((a, b) => a.attempt - b.attempt);
+          }
+          const error = event.error;
+          let diagnosticError;
+          if (error && typeof error.type === "string" && typeof error.message === "string") {
+            diagnosticError = {
+              type: error.type,
+              message: error.message,
+              ...typeof error.status === "number" ? { status: error.status } : {},
+              ...typeof error.retryAfterMs === "number" ? { retryAfterMs: error.retryAfterMs } : {}
+              // Never retain raw provider response bodies; they can contain prompts or credentials.
+            };
+          }
+          if (typeof event.attempt === "number" && Number.isFinite(event.attempt) && event.attempt > 0) {
+            record2.attempt = event.attempt;
+          }
+          if (diagnosticError) record2.error = diagnosticError;
+          if (diagnosticError) attempt.error = diagnosticError;
+          record2.retryDecision = {
+            retry: decision.retry,
+            ...decision.retry && typeof decision.delay === "number" ? { delay: decision.delay } : {}
+          };
+          if (decision.retry) {
+            attempt.status = "fail";
+            attempt.endTime ??= Date.now();
+            attempt.durationMs ??= Math.max(0, attempt.endTime - (attempt.startTime ?? record2.startTime));
+            attempt.retry = typeof decision.delay === "number" ? { delay: decision.delay } : {};
+          }
+          if (decision.retry) {
+            record2.attempt = Math.max(eventAttempt, completedAttemptNumber + 1);
+            record2.status = "pending";
+            delete record2.endTime;
+            delete record2.durationMs;
+            this.requestAssociatedRecords.delete(record2);
+          } else {
+            attempt.status = "fail";
+            attempt.endTime ??= Date.now();
+            attempt.durationMs ??= Math.max(0, attempt.endTime - (attempt.startTime ?? record2.startTime));
+            record2.attempt = eventAttempt;
+            record2.status = "fail";
+            record2.endTime = Date.now();
+            record2.durationMs = Math.max(0, record2.endTime - record2.startTime);
+          }
+        });
+      });
+      if (unsubRetry) unsubs.push(unsubRetry);
+    } catch {
+    }
+    this.hookCount = unsubs.length;
+    return async () => {
+      this.hookCount = 0;
+      for (const unsub of unsubs) {
+        try {
+          await unsub.dispose();
+        } catch {
+        }
+      }
+    };
+  }
+  observe(callback) {
+    try {
+      callback();
+    } catch {
+    }
+  }
+  isModelRef(model) {
+    if (!model || typeof model !== "object") return false;
+    const candidate = model;
+    return typeof candidate.providerID === "string" && typeof candidate.id === "string";
+  }
+  isValidIdentity(sessionID, model, kind) {
+    return typeof sessionID === "string" && sessionID.length > 0 && this.isModelRef(model) && typeof kind === "string" && ["primary", "compaction", "title", "generate"].includes(kind);
+  }
+  createRecord(sessionID, agent, model, kind) {
+    return {
+      id: `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      sessionID,
+      status: "pending",
+      startTime: Date.now(),
+      model: { provider: model.providerID, id: model.id },
+      ...typeof agent === "string" ? { agent } : {},
+      kind,
+      attempt: 1,
+      attempts: [{ attempt: 1, status: "pending", startTime: Date.now() }]
+    };
+  }
+  addRecord(sessionID, record2) {
+    let list = this.recordsBySession.get(sessionID);
+    if (!list) {
+      list = [];
+      this.recordsBySession.set(sessionID, list);
+    }
+    list.unshift(record2);
+    if (list.length > MAX_RECORDS_PER_SESSION) {
+      list.length = MAX_RECORDS_PER_SESSION;
+    }
+  }
+  getBySession(sessionID) {
+    const records = this.recordsBySession.get(sessionID) ?? [];
+    let failedCount = 0;
+    let successCount = 0;
+    for (const record2 of records) {
+      if (record2.status === "fail") failedCount++;
+      else if (record2.status === "success") successCount++;
+    }
+    return {
+      monitoring: this.hookCount === 4 ? "active" : this.hookCount === 0 ? "unavailable" : "partial",
+      records,
+      failedCount,
+      successCount,
+      totalCount: records.length
+    };
+  }
+  clearBySession(sessionID) {
+    this.recordsBySession.delete(sessionID);
+    return true;
+  }
+};
+
+// src/workbuddy/rpc.ts
+import { Rpc as Rpc3 } from "@opencode/plugin/rpc";
 var creditSummarySchema = {
   type: "object",
   properties: {
@@ -1232,7 +1648,7 @@ var checkinResultSchema = {
   required: ["providerId", "success", "creditAdded", "streakDays"],
   additionalProperties: false
 };
-var WorkBuddyRpc = Rpc2.define({
+var WorkBuddyRpc = Rpc3.define({
   id: "workbuddy-usage",
   events: {},
   methods: {
@@ -2529,6 +2945,14 @@ var index_default = Plugin2.define({
     await ctx.rpc.register(UsageRpc, {
       get: async (input) => usage.get(input)
     });
+    const diagnostics = new RequestDiagnosticsService(ctx);
+    const teardownHooks = await diagnostics.setupHooks();
+    await ctx.rpc.register(DiagnosticsRpc, {
+      listBySession: async (input) => diagnostics.getBySession(input.sessionID),
+      clearBySession: async (input) => ({
+        cleared: diagnostics.clearBySession(input.sessionID)
+      })
+    });
     const teardownAuth = await setupWorkBuddyAuth(ctx);
     const teardownProviders = await setupWorkBuddyProviders(ctx);
     const workbuddy = new WorkBuddyService(ctx);
@@ -2538,6 +2962,7 @@ var index_default = Plugin2.define({
     });
     const fusionTeardown = await github_copilot_fusion_default.setup(ctx);
     return async () => {
+      await teardownHooks?.();
       await teardownProviders?.();
       await teardownAuth?.();
       if (typeof fusionTeardown === "function") {

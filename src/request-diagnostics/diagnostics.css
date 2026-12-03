@@ -1,0 +1,492 @@
+.req-diag-header-button {
+  font-weight: 400;
+}
+
+.req-diag-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+  container: req-diag / inline-size;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif;
+  font-size: 13px;
+  color: var(--text-color, #222);
+  background: var(--bg-color, #ffffff);
+  overflow: hidden;
+}
+
+.req-diag-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 16px 24px;
+  scrollbar-gutter: stable;
+}
+
+.req-diag-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 12px;
+}
+
+.req-diag-title {
+  font-size: 18px;
+  font-weight: 650;
+  margin: 0;
+  color: var(--text-color, #222);
+}
+
+.req-diag-subtitle {
+  font-size: 12px;
+  color: var(--text-muted, #888);
+  margin: 4px 0 0;
+  line-height: 1.45;
+}
+
+.req-diag-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.req-diag-action-btn,
+.req-diag-filter-btn {
+  min-height: 32px;
+  border: 1px solid var(--v2-border-strong, var(--border-base, rgba(125, 125, 125, 0.4)));
+  background: var(--v2-surface-card, var(--surface-raised-base, transparent));
+  color: var(--v2-text-text-base, var(--text-base, inherit));
+  border-radius: 7px;
+  padding: 5px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.req-diag-action-btn:hover:not(:disabled),
+.req-diag-filter-btn:hover {
+  background: var(--v2-surface-hover, rgba(125, 125, 125, 0.16));
+}
+
+.req-diag-action-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.req-diag-action-btn:focus-visible,
+.req-diag-filter-btn:focus-visible,
+.req-diag-card:focus-visible,
+.req-diag-back-btn:focus-visible {
+  outline: 2px solid var(--v2-border-border-focus, #3b82f6);
+  outline-offset: 2px;
+}
+
+.req-diag-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border: 1px solid var(--border-color, #eaeaea);
+  border-radius: 9px;
+  margin-bottom: 14px;
+  background: var(--card-bg, #fafafa);
+}
+
+.req-diag-summary-item {
+  padding: 10px 12px;
+}
+
+.req-diag-summary-item + .req-diag-summary-item {
+  border-left: 1px solid var(--border-color, #eaeaea);
+}
+
+.req-diag-summary-label {
+  display: block;
+  font-size: 12px;
+  color: var(--text-muted, #888);
+}
+
+.req-diag-summary-val {
+  display: block;
+  font-size: 21px;
+  font-weight: 700;
+  font-family: Consolas, ui-monospace, monospace;
+  margin-top: 3px;
+}
+
+.req-diag-summary-val.failed {
+  color: #c94a46;
+}
+
+.req-diag-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-bottom: 1px solid var(--border-color, #eaeaea);
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+}
+
+.req-diag-filter-btn.active {
+  background: var(--v2-surface-hover, color-mix(in srgb, currentColor 14%, transparent));
+  border-color: currentColor;
+  font-weight: 600;
+}
+
+/* Timeline */
+.req-diag-timeline {
+  list-style: none;
+  padding: 2px 0 0 14px;
+  margin: 0;
+}
+
+.req-diag-timeline-item {
+  position: relative;
+  padding: 0 0 10px 20px;
+  border-left: 2px solid var(--border-color, #ececec);
+}
+
+.req-diag-timeline-item:last-child {
+  border-left-color: transparent;
+}
+
+.req-diag-timeline-item.fail {
+  border-left-color: rgba(201, 74, 70, 0.28);
+}
+
+.req-diag-timeline-item.retrying {
+  border-left-color: rgba(201, 160, 56, 0.35);
+}
+
+/* Vertical capsule marker: matches the timeline's vertical direction better than a dot. */
+.req-diag-marker {
+  position: absolute;
+  top: 12px;
+  left: -6px;
+  width: 10px;
+  height: 26px;
+  border-radius: 999px;
+  background: #47926b;
+  box-shadow: 0 0 0 3px var(--bg-color, #fff);
+}
+
+.req-diag-marker.success {
+  background: #47926b;
+}
+
+.req-diag-marker.fail {
+  background: #c94a46;
+}
+
+.req-diag-marker.retrying {
+  background: #cca038;
+}
+
+.req-diag-marker.pending {
+  background: #b3b3b3;
+}
+
+.req-diag-card {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--border-color, #ebebeb);
+  background: var(--surface-base, transparent);
+  border-radius: 9px;
+  padding: 10px 12px;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+
+.req-diag-card:hover {
+  background: var(--hover-bg, rgba(127, 127, 127, 0.05));
+  border-color: var(--border-color, #dcdcdc);
+}
+
+.req-diag-card.fail {
+  border-color: rgba(201, 74, 70, 0.24);
+  background: rgba(201, 74, 70, 0.035);
+}
+
+.req-diag-card.retrying {
+  border-color: rgba(201, 160, 56, 0.3);
+  background: rgba(201, 160, 56, 0.04);
+}
+
+.req-diag-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.req-diag-time {
+  font-size: 12px;
+  font-family: Consolas, ui-monospace, monospace;
+  color: var(--text-muted, #8d8d8d);
+}
+
+.req-diag-status-pill {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #47926b;
+}
+
+.req-diag-status-pill.fail {
+  color: #c94a46;
+}
+
+.req-diag-status-pill.retrying {
+  color: #a1771a;
+}
+
+.req-diag-status-pill.pending {
+  color: #8d8d8d;
+}
+
+/* Stacked label/value rows, shared by the card and the detail view. */
+.req-diag-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 14px;
+  margin: 0;
+}
+
+.req-diag-field {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.req-diag-field-label {
+  color: var(--text-muted, #8d8d8d);
+  font-size: 12px;
+}
+
+.req-diag-field-value {
+  min-width: 0;
+  margin: 0;
+  color: var(--text-color, #262626);
+  overflow-wrap: anywhere;
+}
+
+.req-diag-mono {
+  font-family: Consolas, ui-monospace, monospace;
+  font-size: 12px;
+}
+
+.req-diag-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  color: #9a731e;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.req-diag-note-muted {
+  color: var(--text-muted, #8d8d8d);
+}
+
+.req-diag-error-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  color: #b54542;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.req-diag-attempt-count {
+  display: none;
+}
+
+/* Detail View */
+.req-diag-back-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted, #666);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 0;
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.req-diag-back-btn:hover {
+  color: var(--text-color, #111);
+}
+
+.req-diag-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.req-diag-status-badge {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #eef7f2;
+  color: #47926b;
+}
+
+.req-diag-status-badge.fail {
+  background: #fdf0ef;
+  color: #c94a46;
+}
+
+.req-diag-status-badge.retrying {
+  background: #fdf8eb;
+  color: #a1771a;
+}
+
+.req-diag-status-badge.pending {
+  background: rgba(127, 127, 127, 0.1);
+  color: #8d8d8d;
+}
+
+.req-diag-detail-title {
+  margin: 0 0 12px;
+  font-size: 17px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.req-diag-detail-provider {
+  font-size: 14px;
+  font-weight: 450;
+  color: var(--text-muted, #888);
+}
+
+.req-diag-identity-separator {
+  margin-inline: 6px;
+  color: var(--text-muted, #999);
+}
+
+.req-diag-section {
+  padding: 12px 0;
+  border-top: 1px solid var(--border-color, #ececec);
+}
+
+.req-diag-section-first {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.req-diag-section-title {
+  margin: 0 0 8px;
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.req-diag-outcome {
+  margin: 0;
+  color: var(--text-color, #333);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.req-diag-attempt-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.req-diag-attempt {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--border-color, #e8e8e8);
+  border-radius: 8px;
+  background: var(--card-bg, rgba(127, 127, 127, 0.035));
+}
+
+.req-diag-attempt.fail {
+  border-color: rgba(201, 74, 70, 0.22);
+  background: rgba(201, 74, 70, 0.035);
+}
+
+.req-diag-attempt-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.req-diag-attempt-number {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--v2-surface-hover, rgba(127, 127, 127, 0.14));
+  font-family: Consolas, ui-monospace, monospace;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.req-diag-attempt-http {
+  color: var(--text-color, #444);
+}
+
+.req-diag-fields-compact {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+.req-diag-empty {
+  color: var(--text-muted, #888);
+  font-size: 13px;
+  padding: 28px 0;
+  text-align: center;
+}
+
+.req-diag-error {
+  margin: 0 0 12px;
+  padding: 9px 11px;
+  border: 1px solid #f0d9d8;
+  background: #fdf5f5;
+  border-radius: 7px;
+  color: #b54542;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* Single column when the panel is narrow. */
+@container (max-width: 520px) {
+  .req-diag-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 520px) {
+  .req-diag-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .req-diag-card,
+  .req-diag-action-btn,
+  .req-diag-filter-btn {
+    transition: none;
+  }
+}
