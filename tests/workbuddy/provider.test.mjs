@@ -24,6 +24,8 @@ function harness(initial, store = new Map(), existing = []) {
   const tokens = new Map([["a", "token-a"], ["b", "token-b"]])
   let resolve = async (c) => ({ type: "key", key: tokens.get(c.id) })
   let reloadCount = 0
+  let reloadAttempts = 0
+  let reloadError
   const editor = {
     get: (id) => records.get(id),
     remove: (id) => records.delete(id),
@@ -37,6 +39,8 @@ function harness(initial, store = new Map(), existing = []) {
     provider: {
       transform: async (cb) => { transform = cb; return { dispose: async () => {} } },
       reload: async () => {
+        reloadAttempts++
+        if (reloadError) throw reloadError
         records.clear()
         for (const id of existing) records.set(id, { provider: { id }, models: [] })
         transform(editor); reloadCount++
@@ -69,7 +73,9 @@ function harness(initial, store = new Map(), existing = []) {
     ctx, hooks, records, tokens,
     set integrations(v) { integrations = v },
     set resolver(v) { resolve = v },
+    set reloadError(v) { reloadError = v },
     get reloadCount() { return reloadCount },
+    get reloadAttempts() { return reloadAttempts },
     emit(type = "credential.updated") { events.push({ type }); waiter?.(); waiter = undefined },
     hook(id, name) { return hooks.find((h) => h.id === id && h.name === name && !h.disposed) },
   }
@@ -219,6 +225,97 @@ test("credential changes during a request fail closed", async () => {
     assert.equal(event.request.headers.get("authorization"), "Bearer previous")
   } finally {
     await dispose?.()
+    globalThis.fetch = originalFetch
+  }
+})
+
+test("requests use the last published account while a refresh is in flight", async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => Response.json({ code: 0, data: { models: [], agents: [] } })
+  const h = harness(inventory(connection("a")))
+  let dispose
+  try {
+    dispose = await setupWorkBuddyProviders(h.ctx, { serverUrl: origin, domain: "test.invalid" })
+    const id = [...h.records.keys()][0]
+    let release
+    let block = true
+    h.resolver = async (c) => {
+      if (block) { block = false; await new Promise((r) => { release = r }) }
+      return { type: "key", key: `token-${c.id}` }
+    }
+    h.emit()
+    await until(() => !!release)
+
+    const event = makeEvent(id)
+    await h.hook(id, "http.request").callback(event)
+    assert.equal(event.request.headers.get("authorization"), "Bearer token-a")
+
+    release()
+    await until(() => h.reloadCount >= 2)
+  } finally {
+    await dispose?.()
+    globalThis.fetch = originalFetch
+  }
+})
+
+test("a removed account stays blocked while its inventory refreshes", async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => Response.json({ code: 0, data: { models: [], agents: [] } })
+  const h = harness(inventory(connection("a")))
+  let dispose
+  try {
+    dispose = await setupWorkBuddyProviders(h.ctx, { serverUrl: origin, domain: "test.invalid" })
+    const id = [...h.records.keys()][0]
+    let release
+    let block = true
+    h.resolver = async (c) => {
+      if (block) { block = false; await new Promise((r) => { release = r }) }
+      return { type: "key", key: `token-${c.id}` }
+    }
+    h.emit()
+    await until(() => !!release)
+
+    h.integrations = []
+    h.emit("integration.updated")
+    const event = makeEvent(id)
+    await assert.rejects(h.hook(id, "http.request").callback(event), /no longer available/)
+    assert.equal(event.request.headers.get("authorization"), "Bearer previous")
+
+    release()
+    await until(() => h.reloadCount >= 2)
+  } finally {
+    await dispose?.()
+    globalThis.fetch = originalFetch
+  }
+})
+
+test("a failed refresh does not strand the last published account", async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => Response.json({ code: 0, data: { models: [], agents: [] } })
+  const h = harness(inventory(connection("a")))
+  let dispose
+  const originalConsoleError = console.error
+  const refreshErrors = []
+  console.error = (...args) => refreshErrors.push(args)
+  try {
+    dispose = await setupWorkBuddyProviders(h.ctx, { serverUrl: origin, domain: "test.invalid" })
+    const id = [...h.records.keys()][0]
+    h.reloadError = new Error("simulated provider reload failure")
+    h.emit("integration.updated")
+    await until(() => h.reloadAttempts >= 2)
+
+    const event = makeEvent(id)
+    await h.hook(id, "http.request").callback(event)
+    assert.equal(event.request.headers.get("authorization"), "Bearer token-a")
+
+    h.reloadError = undefined
+    h.emit("integration.updated")
+    await until(() => h.reloadCount >= 2)
+    assert.equal(refreshErrors.length, 1)
+    assert.match(refreshErrors[0][0], /\[workbuddy\] inventory refresh failed:/)
+  } finally {
+    await dispose?.()
+    console.error = originalConsoleError
     globalThis.fetch = originalFetch
   }
 })
