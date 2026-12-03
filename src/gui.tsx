@@ -2,6 +2,7 @@ import { Schema } from "effect"
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
 import {
   Command,
+  MenuItem,
   Panel,
   Plugin,
   Slot,
@@ -294,13 +295,16 @@ const definition = Plugin.define({
       id: "diagnostics",
       region: "side",
       width: 400,
-      list: (input) => [
-        {
-          id: "diagnostics-tab",
-          title: "请求记录与诊断",
-          icon: "pulse",
-        },
-      ],
+      list: (input) =>
+        input.open.includes("diagnostics-tab")
+          ? [
+              {
+                id: "diagnostics-tab",
+                title: "请求记录与诊断",
+                icon: "window-analytics",
+              },
+            ]
+          : [],
       render: (props) => (
         <DiagnosticsPanel
           client={ctx.client}
@@ -1202,17 +1206,41 @@ const definition = Plugin.define({
         </ui.Dialog>
       )
     }
+    const diagnosticsKey = "opencode-desktop-manager:diagnostics-tab"
+
+    function openDiagnostics(session?: MountedSession) {
+      const target = session ?? ctx.sessions.current()
+      if (target) ctx.layout.toggle(diagnosticsKey, target)
+    }
+
     ctx.add(Command, () => ({
       id: "open-request-diagnostics",
       title: "查看当前会话请求诊断与时间线",
       group: "请求诊断",
-      run: () => {
-        const session = ctx.sessions.current()
-        if (session) {
-          ctx.layout.open("diagnostics:diagnostics-tab", session)
-        }
-      },
+      run: () => openDiagnostics(),
     }))
+
+    ctx.add(MenuItem, {
+      menu: "session.panel",
+      id: "request-diagnostics",
+      title: "请求记录",
+      icon: "window-analytics",
+      run: () => openDiagnostics(),
+    })
+
+    ctx.add(Slot, {
+      at: "session.header",
+      render: (input) => (
+        <ctx.ui.Button
+          variant="ghost"
+          size="small"
+          icon="window-analytics"
+          onClick={() => openDiagnostics(input.session)}
+        >
+          {input.compact ? "记录" : "请求记录"}
+        </ctx.ui.Button>
+      ),
+    })
   },
 })
 
