@@ -155,19 +155,25 @@ export function DiagnosticsPanel(props: DiagnosticsPanelProps) {
 
               <div class="req-diag-filters">
                 <button
+                  type="button"
                   class={`req-diag-filter-btn ${filter() === "all" ? "active" : ""}`}
+                  aria-pressed={filter() === "all"}
                   onClick={() => setFilter("all")}
                 >
                   All
                 </button>
                 <button
+                  type="button"
                   class={`req-diag-filter-btn ${filter() === "fail" ? "active" : ""}`}
+                  aria-pressed={filter() === "fail"}
                   onClick={() => setFilter("fail")}
                 >
                   Failed
                 </button>
                 <button
+                  type="button"
                   class={`req-diag-filter-btn ${filter() === "success" ? "active" : ""}`}
+                  aria-pressed={filter() === "success"}
                   onClick={() => setFilter("success")}
                 >
                   Succeeded

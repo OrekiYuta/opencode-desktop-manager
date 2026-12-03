@@ -301,7 +301,7 @@ const definition = Plugin.define({
               {
                 id: "diagnostics-tab",
                 title: "Request diagnostics",
-                icon: "window-analytics",
+                icon: "outline-list-changelog",
               },
             ]
           : [],
@@ -1223,21 +1223,35 @@ const definition = Plugin.define({
       menu: "session.panel",
       id: "request-diagnostics",
       title: "Request diagnostics",
-      icon: "window-analytics",
+      icon: "outline-list-changelog",
       run: () => openDiagnostics(),
     })
 
     ctx.add(Slot, {
       at: "session.header",
       render: (input) => (
-        <ctx.ui.Button
-          variant="ghost"
-          size="small"
-          icon="window-analytics"
-          onClick={() => openDiagnostics(input.session)}
+        <Show
+          when={!input.compact}
+          fallback={
+            <ctx.ui.IconButton
+              variant="ghost"
+              size="small"
+              icon="outline-list-changelog"
+              label="Request diagnostics"
+              onClick={() => openDiagnostics(input.session)}
+            />
+          }
         >
-          {input.compact ? "Log" : "Requests"}
-        </ctx.ui.Button>
+          <ctx.ui.Button
+            class="req-diag-header-button"
+            variant="ghost"
+            size="small"
+            icon="outline-list-changelog"
+            onClick={() => openDiagnostics(input.session)}
+          >
+            Request diagnostics
+          </ctx.ui.Button>
+        </Show>
       ),
     })
   },

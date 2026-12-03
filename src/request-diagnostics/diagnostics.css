@@ -1,3 +1,8 @@
+.req-diag-header-button,
+.req-diag-header-button * {
+  font-weight: 400 !important;
+}
+
 .req-diag-panel {
   display: flex;
   flex-direction: column;
@@ -17,6 +22,8 @@
 
 .req-diag-head {
   display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
   justify-content: space-between;
   align-items: flex-start;
   margin-bottom: 12px;
@@ -37,21 +44,39 @@
 
 .req-diag-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
-.req-diag-action-btn {
-  border: 1px solid var(--border-color, #e0e0e0);
-  background: var(--btn-bg, #fff);
-  color: var(--text-color, #555);
-  border-radius: 5px;
-  padding: 4px 8px;
-  font-size: 11px;
+.req-diag-action-btn,
+.req-diag-filter-btn {
+  min-height: 28px;
+  border: 1px solid var(--v2-border-strong, var(--border-base, rgba(125, 125, 125, 0.4)));
+  background: var(--v2-surface-card, var(--surface-raised-base, transparent));
+  color: var(--v2-text-text-base, var(--text-base, inherit));
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
 }
 
-.req-diag-action-btn:hover {
-  background: var(--btn-hover, #f5f5f5);
+.req-diag-action-btn:hover:not(:disabled),
+.req-diag-filter-btn:hover {
+  background: var(--v2-surface-hover, rgba(125, 125, 125, 0.16));
+}
+
+.req-diag-action-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.req-diag-action-btn:focus-visible,
+.req-diag-filter-btn:focus-visible,
+.req-diag-item-btn:focus-visible,
+.req-diag-back-btn:focus-visible {
+  outline: 2px solid var(--v2-border-border-focus, #3b82f6);
+  outline-offset: 2px;
 }
 
 .req-diag-summary {
@@ -91,25 +116,16 @@
 
 .req-diag-filters {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   border-bottom: 1px solid var(--border-color, #eaeaea);
   padding-bottom: 10px;
   margin-bottom: 16px;
 }
 
-.req-diag-filter-btn {
-  border: 0;
-  background: transparent;
-  color: var(--text-muted, #777);
-  border-radius: 5px;
-  padding: 4px 10px;
-  font-size: 12px;
-  cursor: pointer;
-}
-
 .req-diag-filter-btn.active {
-  background: var(--active-bg, #e8e8e7);
-  color: var(--text-color, #222);
+  background: var(--v2-surface-hover, color-mix(in srgb, currentColor 14%, transparent));
+  border-color: currentColor;
   font-weight: 600;
 }
 
