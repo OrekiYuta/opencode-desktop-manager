@@ -209,6 +209,12 @@
   outline-offset: -3px;
 }
 
+.odm-session-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .odm-favorite-button {
   display: inline-flex;
   align-items: center;
