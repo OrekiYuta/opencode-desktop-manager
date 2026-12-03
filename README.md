@@ -9,7 +9,7 @@ Personal enhancements for OpenCode Desktop that make everyday use smoother. Buil
 - **GitHub Copilot Fusion** — Route Copilot turns through Fusion variants with the existing OAuth connection.
 - **GitHub Copilot Usage** — Check plan, credits, and reset times from the titlebar.
 - **WorkBuddy Usage & Check-in** — Track multiple WorkBuddy accounts, credits, and daily rewards.
-- **Model Tester** — Measure latency and availability of enabled models in Model Settings.
+- **Model Availability Tester** — Measure latency and availability of enabled models in Model Settings.
 - **Right Phrase** — Generate English phrasing and reply drafts from the titlebar.
 - **New Window** — Open another desktop window with the app's own shortcut.
 
@@ -101,7 +101,7 @@ npm run test:ui
 ```
 
 Open `http://127.0.0.1:5188/tests/model-availability-tester/model-tester.html` and click **Run regression checks**
-to verify the model tester against the OpenCode 2.3 dialog/settings DOM structure.
+to verify the model availability tester against the OpenCode 2.3 dialog/settings DOM structure.
 The fixture uses a mock model service and covers centered/responsive sizing, scoped
 badges and controls, search updates, cancellation, and plugin cleanup.
 
