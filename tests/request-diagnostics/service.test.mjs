@@ -72,6 +72,10 @@ test("uses the actual providerID model hook shape and records safe HTTP/retry di
   assert.equal(summary.records[0].error.message, "Timed out reading request body.")
   assert.equal(summary.records[0].error.status, 504)
   assert.equal(summary.records[0].error.retryAfterMs, 2000)
+  assert.equal(summary.records[0].attempts.length, 1)
+  assert.equal(summary.records[0].attempts[0].status, "fail")
+  assert.equal(summary.records[0].attempts[0].error.message, "Timed out reading request body.")
+  assert.equal(summary.records[0].attempts[0].retry.delay, 2000)
   assert.equal("responseBody" in summary.records[0].error, false)
   assert.equal(JSON.stringify(summary).includes("private provider data"), false)
   assert.deepEqual(summary.records[0].retryDecision, { retry: true, delay: 2000 })
@@ -85,12 +89,17 @@ test("uses the actual providerID model hook shape and records safe HTTP/retry di
   summary = service.getBySession(sessionID)
   assert.equal(summary.totalCount, 1, "a retry attempt continues its logical model-call record")
   assert.equal(summary.records[0].http.requestSize, 2048)
+  assert.equal(summary.records[0].attempts.length, 2)
+  assert.equal(summary.records[0].attempts[1].attempt, 2)
+  assert.equal(summary.records[0].attempts[1].status, "pending")
 
   const response = { status: 200, ok: true, statusText: "OK" }
   await hooks.get("http.response")({ ...modelRequest(sessionID, "primary"), request: retryRequest, response })
   summary = service.getBySession(sessionID)
   assert.equal(summary.records[0].status, "success")
   assert.equal(summary.records[0].http.status, 200)
+  assert.equal(summary.records[0].attempts[1].status, "success")
+  assert.equal(summary.records[0].error, undefined, "a successful retry clears the current error but keeps attempt history")
   assert.equal(summary.successCount, 1)
   assert.equal(summary.failedCount, 0)
 
@@ -168,6 +177,10 @@ test("records a retry decision after an HTTP error response", async () => {
   const record = service.getBySession(sessionID).records[0]
   assert.equal(record.status, "pending")
   assert.deepEqual(record.retryDecision, { retry: true, delay: 100 })
+  assert.equal(record.attempt, 2)
+  assert.equal(record.attempts[0].http.status, 429)
+  assert.equal(record.attempts[0].status, "fail")
+  assert.equal(record.attempts[0].retry.delay, 100)
   await teardown()
 })
 

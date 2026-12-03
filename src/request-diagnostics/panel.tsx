@@ -1,7 +1,7 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount, untrack } from "solid-js"
 import type { SessionRef } from "@opencode/plugin/gui"
 import { clearDiagnostics, diagnosticsError, readDiagnostics } from "./client.js"
-import type { RequestDiagnosticsRecord, DiagnosticsSummaryResult } from "./types.js"
+import type { RequestDiagnosticsAttempt, RequestDiagnosticsRecord, DiagnosticsSummaryResult } from "./types.js"
 
 export interface DiagnosticsPanelProps {
   session: () => SessionRef
@@ -100,21 +100,59 @@ export function DiagnosticsPanel(props: DiagnosticsPanelProps) {
   }
 
   function formatDuration(ms?: number) {
-    if (ms === undefined || ms === null) return "Unknown"
+    if (ms === undefined || ms === null) return "—"
     if (ms < 1000) return `${ms} ms`
     return `${(ms / 1000).toFixed(1)} s`
   }
 
   function formatSize(bytes?: number) {
-    if (bytes === undefined || bytes === null) return "Unavailable"
+    if (bytes === undefined || bytes === null) return "—"
     if (bytes < 1024) return `${bytes} B`
-    return `${(bytes / 1024).toFixed(1)} KB`
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
   }
 
-  function statusLabel(status: RequestDiagnosticsRecord["status"]) {
-    if (status === "fail") return "FAIL"
+  function statusLabel(record: RequestDiagnosticsRecord) {
+    if (record.status === "fail") return "FAILED"
+    if (record.status === "success") return "SUCCESS"
+    return record.retryDecision?.retry ? "RETRYING" : "PENDING"
+  }
+
+  function statusClass(record: RequestDiagnosticsRecord) {
+    return record.status === "pending" && record.retryDecision?.retry ? "retrying" : record.status
+  }
+
+  function kindLabel(kind: RequestDiagnosticsRecord["kind"]) {
+    switch (kind) {
+      case "primary": return "Primary"
+      case "compaction": return "Compaction"
+      case "title": return "Title"
+      case "generate": return "Generate"
+    }
+  }
+
+  function httpLabel(status?: number, statusText?: string) {
+    if (status === undefined) return "—"
+    return `${status}${statusText ? ` ${statusText}` : ""}`
+  }
+
+  function requestAttempts(record: RequestDiagnosticsRecord): RequestDiagnosticsAttempt[] {
+    if (record.attempts?.length) return record.attempts
+    return [{
+      attempt: record.attempt,
+      status: record.status,
+      startTime: record.startTime,
+      endTime: record.endTime,
+      durationMs: record.durationMs,
+      http: record.http,
+      error: record.error,
+    }]
+  }
+
+  function attemptStatusLabel(status: "pending" | "success" | "fail") {
     if (status === "success") return "SUCCESS"
-    return "PENDING"
+    if (status === "fail") return "FAILED"
+    return "IN PROGRESS"
   }
 
   return (
@@ -205,23 +243,32 @@ export function DiagnosticsPanel(props: DiagnosticsPanelProps) {
                   <For each={visibleRecords()}>
                     {(record) => (
                       <li class="req-diag-timeline-item">
-                        <span class={`req-diag-dot ${record.status}`} />
+                        <span class={`req-diag-dot ${statusClass(record)}`} />
                         <button
-                          class={`req-diag-item-btn ${record.status}`}
+                          class={`req-diag-item-btn ${statusClass(record)}`}
                           onClick={() => setSelectedRecord(record)}
                         >
                           <div class="req-diag-item-top">
-                            <span class={`req-diag-status-pill ${record.status}`}>
-                              {statusLabel(record.status)}
-                            </span>
                             <span class="req-diag-time">{formatTime(record.startTime)}</span>
+                            <span class={`req-diag-status-pill ${statusClass(record)}`}>
+                              {statusLabel(record)}
+                            </span>
                           </div>
-                          <div class="req-diag-model">{record.model.id}</div>
+                          <div class="req-diag-identity">
+                            <span class="req-diag-model">{record.model.id}</span>
+                            <span class="req-diag-provider">{record.model.provider}</span>
+                          </div>
                           <div class="req-diag-item-meta">
-                            <span>{record.model.provider}</span>
+                            <span>{kindLabel(record.kind)}</span>
                             <span>{formatDuration(record.durationMs)}</span>
+                            <span>{httpLabel(record.http?.status, record.http?.statusText)}</span>
+                            <span>{formatSize(record.http?.requestSize)}</span>
+                            <span>Attempt {record.attempt}</span>
                           </div>
-                          <Show when={record.error}>
+                          <Show when={record.retryDecision?.retry}>
+                            <div class="req-diag-retry-hint">↻ Retry in {formatDuration(record.retryDecision?.delay)}</div>
+                          </Show>
+                          <Show when={record.error && (record.status === "fail" || record.retryDecision?.retry)}>
                             <div class="req-diag-reason-short">
                               {record.error?.message || record.error?.type}
                             </div>
@@ -242,79 +289,66 @@ export function DiagnosticsPanel(props: DiagnosticsPanelProps) {
               </button>
 
               <div class="req-diag-detail-head">
-                <span class={`req-diag-status-badge ${r().status}`}>
-                  {statusLabel(r().status)}
-                </span>
                 <span class="req-diag-time">{formatTime(r().startTime)}</span>
+                <span class={`req-diag-status-badge ${statusClass(r())}`}>{statusLabel(r())}</span>
               </div>
-
               <h2 class="req-diag-detail-title">
-                {r().status === "fail" ? r().error?.type || "HTTP request failed" : r().status === "pending" ? "Request pending" : "HTTP response received"}
+                {r().model.id}<span class="req-diag-identity-separator">·</span><span class="req-diag-detail-provider">{r().model.provider}</span>
               </h2>
-              <div class="req-diag-detail-sub">
-                {r().model.provider} / {r().model.id}
-              </div>
 
-              <div class="req-diag-section">
-                <h3 class="req-diag-section-title">Request</h3>
-                <dl class="req-diag-kv-list">
-                  <dt class="req-diag-kv-label">Model</dt>
-                  <dd class="req-diag-kv-val">{r().model.id}</dd>
-                  <dt class="req-diag-kv-label">Provider</dt>
-                  <dd class="req-diag-kv-val">{r().model.provider}</dd>
-                  <dt class="req-diag-kv-label">Kind</dt>
-                  <dd class="req-diag-kv-val">{r().kind}</dd>
-                  <dt class="req-diag-kv-label">Duration</dt>
-                  <dd class="req-diag-kv-val">{formatDuration(r().durationMs)}</dd>
-                  <dt class="req-diag-kv-label">HTTP status</dt>
-                  <dd class="req-diag-kv-val req-diag-mono">
-                    {r().http?.status !== undefined
-                      ? `${r().http?.status} ${r().http?.statusText || ""}`.trim()
-                      : "Unavailable"}
-                  </dd>
-                  <dt class="req-diag-kv-label">Request size</dt>
-                  <dd class="req-diag-kv-val">{formatSize(r().http?.requestSize)}</dd>
-                  <dt class="req-diag-kv-label">Attempt</dt>
-                  <dd class="req-diag-kv-val">Attempt {r().attempt}</dd>
-                </dl>
-              </div>
+              <dl class="req-diag-compact-grid">
+                <div><dt>Kind</dt><dd>{kindLabel(r().kind)}</dd></div>
+                <div><dt>Duration</dt><dd>{formatDuration(r().durationMs)}</dd></div>
+                <div><dt>HTTP status</dt><dd>{httpLabel(r().http?.status, r().http?.statusText)}</dd></div>
+                <div><dt>Request size</dt><dd>{formatSize(r().http?.requestSize)}</dd></div>
+                <div><dt>Attempt</dt><dd>{r().attempt}</dd></div>
+                <div><dt>Method</dt><dd>{r().http?.method ?? "—"}</dd></div>
+              </dl>
 
-              <Show when={r().error}>
-                <div class="req-diag-section">
-                  <h3 class="req-diag-section-title">Error details</h3>
-                  <dl class="req-diag-kv-list">
-                    <dt class="req-diag-kv-label">Error type</dt>
-                    <dd class="req-diag-kv-val req-diag-mono">{r().error?.type}</dd>
-                    <Show when={r().error?.retryAfterMs}>
-                      <dt class="req-diag-kv-label">Retry after</dt>
-                      <dd class="req-diag-kv-val">{r().error?.retryAfterMs} ms</dd>
-                    </Show>
-                  </dl>
-                  <div class="req-diag-box error" style={{ "margin-top": "8px" }}>
-                    {r().error?.message}
-                  </div>
-                  <Show when={r().error?.responseBody}>
-                    <div style={{ "margin-top": "8px" }}>
-                      <div class="req-diag-kv-label" style={{ "margin-bottom": "4px" }}>
-                        Upstream response body:
-                      </div>
-                      <div class="req-diag-box error">
-                        {r().error?.responseBody}
-                      </div>
-                    </div>
+              <Show when={(r().attempts?.length ?? 0) > 1 || r().retryDecision || r().status === "fail"}>
+                <section class="req-diag-section">
+                  <h3 class="req-diag-section-title">Attempts</h3>
+                  <ol class="req-diag-attempt-list">
+                    <For each={requestAttempts(r())}>
+                      {(attempt) => (
+                        <li class={`req-diag-attempt ${attempt.status}`}>
+                          <div class="req-diag-attempt-main">
+                            <span class="req-diag-attempt-number">{attempt.attempt}</span>
+                            <span class={`req-diag-status-pill ${attempt.status}`}>{attemptStatusLabel(attempt.status)}</span>
+                            <span class="req-diag-attempt-metric">{httpLabel(attempt.http?.status, attempt.http?.statusText)}</span>
+                            <span class="req-diag-attempt-metric">{formatSize(attempt.http?.requestSize)}</span>
+                            <span class="req-diag-attempt-metric">{formatDuration(attempt.durationMs)}</span>
+                          </div>
+                          <Show when={attempt.error}>
+                            <div class="req-diag-attempt-error">
+                              <span class="req-diag-mono">{attempt.error?.type}</span>
+                              <span>{attempt.error?.message}</span>
+                            </div>
+                          </Show>
+                          <Show when={attempt.retry}>
+                            <div class="req-diag-retry-hint">↻ Retried after {formatDuration(attempt.retry?.delay)}</div>
+                          </Show>
+                        </li>
+                      )}
+                    </For>
+                  </ol>
+                  <Show when={r().status === "pending" && r().retryDecision?.retry}>
+                    <div class="req-diag-retry-hint req-diag-next-attempt">↻ Retry in {formatDuration(r().retryDecision?.delay)} · Attempt {r().attempt} next</div>
                   </Show>
-                </div>
+                </section>
               </Show>
 
-              <Show when={r().retryDecision}>
-                <div class="req-diag-section">
-                  <h3 class="req-diag-section-title">Retry decision</h3>
-                  <div class="req-diag-box">
-                    {r().retryDecision?.retry
-                      ? `OpenCode retried after ${r().retryDecision?.delay ?? 0} ms`
-                      : "OpenCode did not retry"}
+              <Show when={r().error && (r().status === "fail" || r().retryDecision?.retry)}>
+                <section class="req-diag-section req-diag-error-section">
+                  <h3 class="req-diag-section-title">Latest error</h3>
+                  <div class="req-diag-error-line">
+                    <span class="req-diag-mono">{r().error?.type}</span>
+                    <span>{r().error?.message}</span>
                   </div>
-                </div>
+                  <Show when={r().error?.retryAfterMs !== undefined}>
+                    <div class="req-diag-retry-hint">Provider suggested waiting {formatDuration(r().error?.retryAfterMs)}</div>
+                  </Show>
+                </section>
               </Show>
             </div>
           )}

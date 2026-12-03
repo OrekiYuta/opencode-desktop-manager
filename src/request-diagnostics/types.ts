@@ -30,6 +30,30 @@ export interface RequestDiagnosticsRecord {
     retry: boolean
     delay?: number
   }
+  attempts?: RequestDiagnosticsAttempt[]
+}
+
+export interface RequestDiagnosticsAttempt {
+  attempt: number
+  status: "pending" | "success" | "fail"
+  startTime?: number
+  endTime?: number
+  durationMs?: number
+  http?: {
+    method?: string
+    status?: number
+    statusText?: string
+    requestSize?: number
+  }
+  error?: {
+    type: string
+    message: string
+    status?: number
+    retryAfterMs?: number
+  }
+  retry?: {
+    delay?: number
+  }
 }
 
 export interface DiagnosticsSummaryResult {

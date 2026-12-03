@@ -85,6 +85,58 @@ export const DiagnosticsRpc = Rpc.define({
                     },
                   ],
                 },
+                attempts: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      attempt: { type: "number" },
+                      status: { type: "string", enum: ["pending", "success", "fail"] },
+                      startTime: { type: ["number", "null"] },
+                      endTime: { type: ["number", "null"] },
+                      durationMs: { type: ["number", "null"] },
+                      http: {
+                        anyOf: [
+                          { type: "null" },
+                          {
+                            type: "object",
+                            properties: {
+                              method: { type: ["string", "null"] },
+                              status: { type: ["number", "null"] },
+                              statusText: { type: ["string", "null"] },
+                              requestSize: { type: ["number", "null"] },
+                            },
+                          },
+                        ],
+                      },
+                      error: {
+                        anyOf: [
+                          { type: "null" },
+                          {
+                            type: "object",
+                            properties: {
+                              type: { type: "string" },
+                              message: { type: "string" },
+                              status: { type: ["number", "null"] },
+                              retryAfterMs: { type: ["number", "null"] },
+                            },
+                            required: ["type", "message"],
+                          },
+                        ],
+                      },
+                      retry: {
+                        anyOf: [
+                          { type: "null" },
+                          {
+                            type: "object",
+                            properties: { delay: { type: ["number", "null"] } },
+                          },
+                        ],
+                      },
+                    },
+                    required: ["attempt", "status"],
+                  },
+                },
               },
               required: ["id", "sessionID", "status", "startTime", "model", "kind", "attempt"],
             },

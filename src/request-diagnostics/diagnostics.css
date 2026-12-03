@@ -360,3 +360,232 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+
+/* Compact request cards and detail rows */
+.req-diag-scroll {
+  padding: 12px 14px 18px;
+}
+
+.req-diag-timeline-item {
+  padding-bottom: 8px;
+}
+
+.req-diag-item-btn {
+  display: grid;
+  gap: 5px;
+  padding: 7px 9px;
+}
+
+.req-diag-item-top {
+  min-height: 18px;
+}
+
+.req-diag-status-pill,
+.req-diag-status-badge {
+  color: #47926b;
+}
+
+.req-diag-status-pill.fail,
+.req-diag-status-badge.fail {
+  color: #c94a46;
+}
+
+.req-diag-status-pill.retrying,
+.req-diag-status-badge.retrying,
+.req-diag-status-pill.pending,
+.req-diag-status-badge.pending {
+  color: #a77a17;
+}
+
+.req-diag-status-badge.retrying,
+.req-diag-status-badge.pending {
+  background: #fdf8eb;
+}
+
+.req-diag-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 7px;
+  min-width: 0;
+}
+
+.req-diag-model {
+  margin-top: 0;
+  font-size: 12px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.req-diag-provider {
+  color: var(--text-muted, #888);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.req-diag-identity-separator {
+  margin-inline: 5px;
+  color: var(--text-muted, #999);
+}
+
+.req-diag-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 3px 8px;
+  margin-top: 0;
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.req-diag-item-meta > span + span::before {
+  content: "·";
+  margin-inline-end: 8px;
+  color: var(--text-muted, #aaa);
+}
+
+.req-diag-retry-hint {
+  color: #9a731e;
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.req-diag-reason-short {
+  margin-top: 0;
+  font-size: 10px;
+}
+
+.req-diag-back-btn {
+  min-height: 24px;
+  margin-bottom: 8px;
+}
+
+.req-diag-detail-head {
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.req-diag-status-badge {
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: #eef7f2;
+}
+
+.req-diag-detail-title {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.req-diag-detail-provider {
+  font-size: 12px;
+  font-weight: 450;
+  color: var(--text-muted, #888);
+}
+
+.req-diag-compact-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+  border-block: 1px solid var(--border-color, #eaeaea);
+}
+
+.req-diag-compact-grid > div {
+  display: grid;
+  grid-template-columns: minmax(68px, 0.8fr) minmax(0, 1.2fr);
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 6px 6px 0;
+  border-bottom: 1px solid var(--border-color, #eeeeee);
+  font-size: 11px;
+}
+
+.req-diag-compact-grid dt {
+  color: var(--text-muted, #888);
+}
+
+.req-diag-compact-grid dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.req-diag-section {
+  padding: 9px 0;
+}
+
+.req-diag-section-title {
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+
+.req-diag-attempt-list {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.req-diag-attempt {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border-color, #e8e8e8);
+  border-radius: 6px;
+  background: var(--card-bg, rgba(127, 127, 127, 0.035));
+}
+
+.req-diag-attempt.fail {
+  border-color: rgba(201, 74, 70, 0.22);
+  background: rgba(201, 74, 70, 0.035);
+}
+
+.req-diag-attempt-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 7px;
+  min-width: 0;
+  font-size: 10px;
+}
+
+.req-diag-attempt-number {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--v2-surface-hover, rgba(127, 127, 127, 0.14));
+  font-family: Consolas, monospace;
+  font-weight: 650;
+}
+
+.req-diag-attempt-error,
+.req-diag-error-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 7px;
+  color: #b54542;
+  font-size: 10px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.req-diag-next-attempt {
+  margin-top: 6px;
+}
+
+.req-diag-error-section {
+  border-top: 0;
+  padding-top: 3px;
+}
+
+@media (max-width: 520px) {
+  .req-diag-compact-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

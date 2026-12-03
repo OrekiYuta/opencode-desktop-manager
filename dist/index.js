@@ -1246,6 +1246,58 @@ var DiagnosticsRpc = Rpc2.define({
                       required: ["retry"]
                     }
                   ]
+                },
+                attempts: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      attempt: { type: "number" },
+                      status: { type: "string", enum: ["pending", "success", "fail"] },
+                      startTime: { type: ["number", "null"] },
+                      endTime: { type: ["number", "null"] },
+                      durationMs: { type: ["number", "null"] },
+                      http: {
+                        anyOf: [
+                          { type: "null" },
+                          {
+                            type: "object",
+                            properties: {
+                              method: { type: ["string", "null"] },
+                              status: { type: ["number", "null"] },
+                              statusText: { type: ["string", "null"] },
+                              requestSize: { type: ["number", "null"] }
+                            }
+                          }
+                        ]
+                      },
+                      error: {
+                        anyOf: [
+                          { type: "null" },
+                          {
+                            type: "object",
+                            properties: {
+                              type: { type: "string" },
+                              message: { type: "string" },
+                              status: { type: ["number", "null"] },
+                              retryAfterMs: { type: ["number", "null"] }
+                            },
+                            required: ["type", "message"]
+                          }
+                        ]
+                      },
+                      retry: {
+                        anyOf: [
+                          { type: "null" },
+                          {
+                            type: "object",
+                            properties: { delay: { type: ["number", "null"] } }
+                          }
+                        ]
+                      }
+                    },
+                    required: ["attempt", "status"]
+                  }
                 }
               },
               required: ["id", "sessionID", "status", "startTime", "model", "kind", "attempt"]
@@ -1316,7 +1368,6 @@ var RequestDiagnosticsService = class {
             this.addRecord(event.sessionID, record2);
           }
           this.requestAssociatedRecords.add(record2);
-          this.recordByRequest.set(request, record2);
           let requestSize;
           try {
             const value = request.headers?.get("content-length");
@@ -1327,10 +1378,20 @@ var RequestDiagnosticsService = class {
           } catch {
           }
           record2.http = {
+            ...record2.http,
             ...typeof request.method === "string" ? { method: request.method } : {},
             // Deliberately omit the raw URL: query strings and path segments can contain secrets.
             ...requestSize !== void 0 ? { requestSize } : {}
           };
+          let attempt = record2.attempts?.find((entry) => entry.attempt === record2.attempt);
+          if (!attempt) {
+            attempt = { attempt: record2.attempt, status: "pending", startTime: Date.now() };
+            record2.attempts = [...record2.attempts ?? [], attempt];
+          }
+          attempt.status = "pending";
+          attempt.startTime ??= Date.now();
+          attempt.http = { ...record2.http };
+          this.recordByRequest.set(request, { record: record2, attempt });
         });
       });
       if (unsubHttpReq) unsubs.push(unsubHttpReq);
@@ -1340,23 +1401,42 @@ var RequestDiagnosticsService = class {
       const unsubHttpRes = await this.ctx.session.hook("http.response", async (event) => {
         this.observe(() => {
           if (!this.isValidIdentity(event.sessionID, event.model, event.kind) || !event.request || !event.response) return;
-          let record2 = this.recordByRequest.get(event.request);
-          if (!record2) {
+          let association = this.recordByRequest.get(event.request);
+          if (!association) {
             const candidates = (this.recordsBySession.get(event.sessionID) ?? []).filter(
               (candidate) => candidate.status === "pending" && this.requestAssociatedRecords.has(candidate) && candidate.kind === event.kind && candidate.model.provider === event.model.providerID && candidate.model.id === event.model.id
             );
-            if (candidates.length === 1) record2 = candidates[0];
+            if (candidates.length === 1) {
+              const record3 = candidates[0];
+              let attempt2 = record3.attempts?.find((entry) => entry.attempt === record3.attempt);
+              if (!attempt2) {
+                attempt2 = { attempt: record3.attempt, status: "pending", startTime: Date.now() };
+                record3.attempts = [...record3.attempts ?? [], attempt2];
+              }
+              association = { record: record3, attempt: attempt2 };
+              this.recordByRequest.set(event.request, association);
+            }
           }
-          if (!record2 || record2.sessionID !== event.sessionID) return;
+          if (!association || association.record.sessionID !== event.sessionID) return;
+          const { record: record2, attempt } = association;
           const status = event.response.status;
           const ok = event.response.ok;
           if (typeof status === "number" && Number.isFinite(status)) {
-            record2.http = { ...record2.http, status };
+            record2.http = {
+              ...record2.http,
+              status,
+              ...typeof event.response.statusText === "string" ? { statusText: event.response.statusText } : {}
+            };
           }
           const endTime = Date.now();
           record2.endTime = endTime;
           record2.durationMs = Math.max(0, endTime - record2.startTime);
           record2.status = ok === true ? "success" : "fail";
+          if (ok === true) delete record2.error;
+          attempt.status = record2.status;
+          attempt.endTime = endTime;
+          attempt.durationMs = Math.max(0, endTime - (attempt.startTime ?? record2.startTime));
+          attempt.http = { ...attempt.http, ...record2.http };
         });
       });
       if (unsubHttpRes) unsubs.push(unsubHttpRes);
@@ -1373,6 +1453,13 @@ var RequestDiagnosticsService = class {
           const record2 = candidates[0];
           const decision = event.decision;
           if (!decision || typeof decision.retry !== "boolean") return;
+          const eventAttempt = typeof event.attempt === "number" && Number.isFinite(event.attempt) && event.attempt > 0 ? Math.floor(event.attempt) : record2.attempt;
+          const completedAttemptNumber = decision.retry ? Math.max(1, eventAttempt - 1) : eventAttempt;
+          let attempt = record2.attempts?.find((entry) => entry.attempt === completedAttemptNumber);
+          if (!attempt) {
+            attempt = { attempt: completedAttemptNumber, status: "pending", startTime: record2.startTime };
+            record2.attempts = [...record2.attempts ?? [], attempt].sort((a, b) => a.attempt - b.attempt);
+          }
           const error = event.error;
           let diagnosticError;
           if (error && typeof error.type === "string" && typeof error.message === "string") {
@@ -1388,16 +1475,28 @@ var RequestDiagnosticsService = class {
             record2.attempt = event.attempt;
           }
           if (diagnosticError) record2.error = diagnosticError;
+          if (diagnosticError) attempt.error = diagnosticError;
           record2.retryDecision = {
             retry: decision.retry,
             ...decision.retry && typeof decision.delay === "number" ? { delay: decision.delay } : {}
           };
           if (decision.retry) {
+            attempt.status = "fail";
+            attempt.endTime ??= Date.now();
+            attempt.durationMs ??= Math.max(0, attempt.endTime - (attempt.startTime ?? record2.startTime));
+            attempt.retry = typeof decision.delay === "number" ? { delay: decision.delay } : {};
+          }
+          if (decision.retry) {
+            record2.attempt = Math.max(eventAttempt, completedAttemptNumber + 1);
             record2.status = "pending";
             delete record2.endTime;
             delete record2.durationMs;
             this.requestAssociatedRecords.delete(record2);
           } else {
+            attempt.status = "fail";
+            attempt.endTime ??= Date.now();
+            attempt.durationMs ??= Math.max(0, attempt.endTime - (attempt.startTime ?? record2.startTime));
+            record2.attempt = eventAttempt;
             record2.status = "fail";
             record2.endTime = Date.now();
             record2.durationMs = Math.max(0, record2.endTime - record2.startTime);
@@ -1441,7 +1540,8 @@ var RequestDiagnosticsService = class {
       model: { provider: model.providerID, id: model.id },
       ...typeof agent === "string" ? { agent } : {},
       kind,
-      attempt: 1
+      attempt: 1,
+      attempts: [{ attempt: 1, status: "pending", startTime: Date.now() }]
     };
   }
   addRecord(sessionID, record2) {

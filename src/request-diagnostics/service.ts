@@ -1,5 +1,5 @@
 import type { Plugin } from "@opencode/plugin"
-import type { RequestDiagnosticsRecord, DiagnosticsSummaryResult } from "./types.js"
+import type { RequestDiagnosticsAttempt, RequestDiagnosticsRecord, DiagnosticsSummaryResult } from "./types.js"
 
 const MAX_RECORDS_PER_SESSION = 50
 
@@ -7,10 +7,11 @@ type PluginContext = Parameters<Plugin.Plugin["setup"]>[0]
 type SessionHookResult = Awaited<ReturnType<PluginContext["session"]["hook"]>>
 
 type ModelRef = { providerID: string; id: string }
+type RequestAssociation = { record: RequestDiagnosticsRecord; attempt: RequestDiagnosticsAttempt }
 
 export class RequestDiagnosticsService {
   private recordsBySession = new Map<string, RequestDiagnosticsRecord[]>()
-  private recordByRequest = new WeakMap<Request, RequestDiagnosticsRecord>()
+  private recordByRequest = new WeakMap<Request, RequestAssociation>()
   private requestAssociatedRecords = new WeakSet<RequestDiagnosticsRecord>()
   private hookCount = 0
   private ctx: PluginContext
@@ -61,8 +62,6 @@ export class RequestDiagnosticsService {
             this.addRecord(event.sessionID, record)
           }
           this.requestAssociatedRecords.add(record)
-          this.recordByRequest.set(request, record)
-
           let requestSize: number | undefined
           try {
             const value = request.headers?.get("content-length")
@@ -75,10 +74,21 @@ export class RequestDiagnosticsService {
           }
 
           record.http = {
+            ...record.http,
             ...(typeof request.method === "string" ? { method: request.method } : {}),
             // Deliberately omit the raw URL: query strings and path segments can contain secrets.
             ...(requestSize !== undefined ? { requestSize } : {}),
           }
+
+          let attempt = record.attempts?.find((entry) => entry.attempt === record.attempt)
+          if (!attempt) {
+            attempt = { attempt: record.attempt, status: "pending", startTime: Date.now() }
+            record.attempts = [...(record.attempts ?? []), attempt]
+          }
+          attempt.status = "pending"
+          attempt.startTime ??= Date.now()
+          attempt.http = { ...record.http }
+          this.recordByRequest.set(request, { record, attempt })
         })
       })
       if (unsubHttpReq) unsubs.push(unsubHttpReq)
@@ -90,8 +100,8 @@ export class RequestDiagnosticsService {
       const unsubHttpRes = await this.ctx.session.hook("http.response", async (event) => {
         this.observe(() => {
           if (!this.isValidIdentity(event.sessionID, event.model, event.kind) || !event.request || !event.response) return
-          let record = this.recordByRequest.get(event.request)
-          if (!record) {
+          let association = this.recordByRequest.get(event.request)
+          if (!association) {
             // A later hook can replace the Request object. Use identity fields only when
             // there is exactly one possible match; never guess between concurrent calls.
             const candidates = (this.recordsBySession.get(event.sessionID) ?? []).filter((candidate) =>
@@ -101,14 +111,28 @@ export class RequestDiagnosticsService {
               candidate.model.provider === event.model.providerID &&
               candidate.model.id === event.model.id,
             )
-            if (candidates.length === 1) record = candidates[0]
+            if (candidates.length === 1) {
+              const record = candidates[0]
+              let attempt = record.attempts?.find((entry) => entry.attempt === record.attempt)
+              if (!attempt) {
+                attempt = { attempt: record.attempt, status: "pending", startTime: Date.now() }
+                record.attempts = [...(record.attempts ?? []), attempt]
+              }
+              association = { record, attempt }
+              this.recordByRequest.set(event.request, association)
+            }
           }
-          if (!record || record.sessionID !== event.sessionID) return
+          if (!association || association.record.sessionID !== event.sessionID) return
+          const { record, attempt } = association
 
           const status = event.response.status
           const ok = event.response.ok
           if (typeof status === "number" && Number.isFinite(status)) {
-            record.http = { ...record.http, status }
+            record.http = {
+              ...record.http,
+              status,
+              ...(typeof event.response.statusText === "string" ? { statusText: event.response.statusText } : {}),
+            }
           }
           const endTime = Date.now()
           record.endTime = endTime
@@ -116,6 +140,11 @@ export class RequestDiagnosticsService {
           // The hook observes the HTTP response, not whether the caller later accepts its body.
           // Preserve HTTP success/failure as observed, and let an unambiguous retry update it.
           record.status = ok === true ? "success" : "fail"
+          if (ok === true) delete record.error
+          attempt.status = record.status
+          attempt.endTime = endTime
+          attempt.durationMs = Math.max(0, endTime - (attempt.startTime ?? record.startTime))
+          attempt.http = { ...attempt.http, ...record.http }
         })
       })
       if (unsubHttpRes) unsubs.push(unsubHttpRes)
@@ -142,6 +171,16 @@ export class RequestDiagnosticsService {
           const decision = event.decision
           if (!decision || typeof decision.retry !== "boolean") return
 
+          const eventAttempt = typeof event.attempt === "number" && Number.isFinite(event.attempt) && event.attempt > 0
+            ? Math.floor(event.attempt)
+            : record.attempt
+          const completedAttemptNumber = decision.retry ? Math.max(1, eventAttempt - 1) : eventAttempt
+          let attempt = record.attempts?.find((entry) => entry.attempt === completedAttemptNumber)
+          if (!attempt) {
+            attempt = { attempt: completedAttemptNumber, status: "pending", startTime: record.startTime }
+            record.attempts = [...(record.attempts ?? []), attempt].sort((a, b) => a.attempt - b.attempt)
+          }
+
           const error = event.error
           let diagnosticError: RequestDiagnosticsRecord["error"]
           if (error && typeof error.type === "string" && typeof error.message === "string") {
@@ -158,21 +197,33 @@ export class RequestDiagnosticsService {
             record.attempt = event.attempt
           }
           if (diagnosticError) record.error = diagnosticError
+          if (diagnosticError) attempt.error = diagnosticError
           record.retryDecision = {
             retry: decision.retry,
             ...(decision.retry && typeof decision.delay === "number"
               ? { delay: decision.delay }
               : {}),
           }
+          if (decision.retry) {
+            attempt.status = "fail"
+            attempt.endTime ??= Date.now()
+            attempt.durationMs ??= Math.max(0, attempt.endTime - (attempt.startTime ?? record.startTime))
+            attempt.retry = typeof decision.delay === "number" ? { delay: decision.delay } : {}
+          }
 
           if (decision.retry) {
             // A retry is still in progress, not a final failure.
+            record.attempt = Math.max(eventAttempt, completedAttemptNumber + 1)
             record.status = "pending"
             delete record.endTime
             delete record.durationMs
             // Let the following http.request attempt reuse this logical model-call record.
             this.requestAssociatedRecords.delete(record)
           } else {
+            attempt.status = "fail"
+            attempt.endTime ??= Date.now()
+            attempt.durationMs ??= Math.max(0, attempt.endTime - (attempt.startTime ?? record.startTime))
+            record.attempt = eventAttempt
             record.status = "fail"
             record.endTime = Date.now()
             record.durationMs = Math.max(0, record.endTime - record.startTime)
@@ -240,6 +291,7 @@ export class RequestDiagnosticsService {
       ...(typeof agent === "string" ? { agent } : {}),
       kind,
       attempt: 1,
+      attempts: [{ attempt: 1, status: "pending", startTime: Date.now() }],
     }
   }
 
