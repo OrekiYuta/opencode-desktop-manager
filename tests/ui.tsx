@@ -1,4 +1,4 @@
-import { For, createMemo, createSignal } from "solid-js"
+import { For, Show, createMemo, createSignal } from "solid-js"
 import { render } from "solid-js/web"
 import { FavoriteButton } from "../src/session-manager/favorites-ui"
 import "../src/session-manager/favorites.css"
@@ -75,6 +75,7 @@ function Fixture() {
   const [groupQuery, setGroupQuery] = createSignal("")
   const [folded, setFolded] = createSignal<string[]>([])
 
+  const [openedInNewWindow, setOpenedInNewWindow] = createSignal("none")
   const isFavorite = () => favorites().some((item) => item.id === current().id)
 
   function toggle() {
@@ -132,20 +133,35 @@ function Fixture() {
       <section>
         <header>
           <h2>{current().title}</h2>
-          <FavoriteButton
-            favorite={isFavorite()}
-            busy={false}
-            compact={compact()}
-            label={isFavorite() ? "Favorited" : "Favorite this session"}
-            hint={isFavorite() ? "Unfavorite" : "Favorite this session"}
-            onToggle={toggle}
-          />
+          <div class="odm-session-header-actions">
+            <button
+              type="button"
+              class="odm-favorite-button odm-new-window-button"
+              aria-label="Open this session in a new window"
+              title="Open this session in a new window"
+              onClick={() => setOpenedInNewWindow(current().id)}
+            >
+              <span aria-hidden="true">↗</span>
+              <Show when={!compact()}>
+                <span>Open in new window</span>
+              </Show>
+            </button>
+            <FavoriteButton
+              favorite={isFavorite()}
+              busy={false}
+              compact={compact()}
+              label={isFavorite() ? "Favorited" : "Favorite this session"}
+              hint={isFavorite() ? "Unfavorite" : "Favorite this session"}
+              onToggle={toggle}
+            />
+          </div>
         </header>
         <div class="controls">
           <button onClick={() => setCurrent(initial[0])}>Switch to Session A</button>
           <button onClick={() => setCurrent(initial[1])}>Switch to Session B</button>
           <button onClick={() => setCompact((value) => !value)}>Toggle Compact Title</button>
         </div>
+        <output id="fixture-new-window-result">Opened in new window: {openedInNewWindow()}</output>
       </section>
 
       <section>

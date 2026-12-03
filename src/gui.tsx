@@ -17,7 +17,9 @@ import {
   FavoriteButton,
   favoritesCss,
   groupSessionsByProject,
+  createNewWindowRequest,
   openSession,
+  shouldOpenInNewWindow,
   type ProjectInfo,
   ProjectGroupSection,
   SessionCardGrid,
@@ -113,6 +115,8 @@ const definition = Plugin.define({
       "action.unpin": "Unfavorite",
       "action.favoriteSession": "Favorite this session",
       "action.favorited": "Favorited",
+      "action.openInNewWindow": "Open in new window",
+      "action.openInNewWindowHint": "Open this session in a new window",
       "action.deleteSession": "Delete session {{title}}",
       "deleteSession.title": "Delete session?",
       "deleteSession.description": "This permanently deletes \"{{title}}\" from the built-in service.",
@@ -158,6 +162,19 @@ const definition = Plugin.define({
       { pinned: [] },
       ["plugin.opencode-ui-manager.state"],
     ),
+    newWindowHandoff: Store.global(
+      Schema.Struct({
+        request: Schema.optional(
+          Schema.Struct({
+            token: Schema.String,
+            server: Schema.String,
+            session: Schema.String,
+            createdAt: Schema.Number,
+          }),
+        ),
+      }),
+      {},
+    ),
   },
   setup(ctx) {
     type SessionInfo = Awaited<ReturnType<typeof ctx.client.session.list>>["data"][number]
@@ -168,6 +185,9 @@ const definition = Plugin.define({
     const [managerOpen, setManagerOpen] = createSignal(false)
     const [collapsedProjects, setCollapsedProjects] = createSignal<string[]>([])
     const [expandedRecentProjects, setExpandedRecentProjects] = createSignal<string[]>([])
+    const [newWindowBusy, setNewWindowBusy] = createSignal(false)
+    const [boot] = ctx.storage.memory("window-boot", { initial: { at: Date.now() } })
+    const bootedAt = boot.at
     let managerDialog: DialogHandle | undefined
 
     ctx.add(Style, favoritesCss)
@@ -271,18 +291,33 @@ const definition = Plugin.define({
     ctx.add(Slot, {
       at: "session.header",
       render: (input) => (
-        <FavoriteButton
-          favorite={isPinned(input.session.id, input.session.server)}
-          busy={input.session.pending || pinBusy().includes(input.session.key)}
-          compact={input.compact}
-          label={ctx.t(
-            isPinned(input.session.id, input.session.server) ? "action.favorited" : "action.favoriteSession",
-          )}
-          hint={ctx.t(
-            isPinned(input.session.id, input.session.server) ? "action.unpin" : "action.favoriteSession",
-          )}
-          onToggle={() => void toggleSessionPin(input.session)}
-        />
+        <div class="odm-session-header-actions">
+          <button
+            type="button"
+            class="odm-favorite-button odm-new-window-button"
+            aria-label={ctx.t("action.openInNewWindowHint")}
+            title={ctx.t("action.openInNewWindowHint")}
+            disabled={input.session.pending || newWindowBusy()}
+            onClick={() => openSessionInNewWindow(input.session)}
+          >
+            <ctx.ui.Icon name="square-arrow-top-right" size="small" />
+            <Show when={!input.compact}>
+              <span>{ctx.t("action.openInNewWindow")}</span>
+            </Show>
+          </button>
+          <FavoriteButton
+            favorite={isPinned(input.session.id, input.session.server)}
+            busy={input.session.pending || pinBusy().includes(input.session.key)}
+            compact={input.compact}
+            label={ctx.t(
+              isPinned(input.session.id, input.session.server) ? "action.favorited" : "action.favoriteSession",
+            )}
+            hint={ctx.t(
+              isPinned(input.session.id, input.session.server) ? "action.unpin" : "action.favoriteSession",
+            )}
+            onToggle={() => void toggleSessionPin(input.session)}
+          />
+        </div>
       ),
     })
 
@@ -488,6 +523,34 @@ const definition = Plugin.define({
       // macOS also maps the native New Window menu item to Cmd+Shift+N.
       if (ctx.desktop?.os === "macos") press({ metaKey: true })
     }
+
+    /**
+     * Opens a session in another desktop window. The app can only create a blank window,
+     * so this window leaves a short-lived handoff in the app-wide store; the new window
+     * sees that it booted after the request and opens the session itself. Existing
+     * windows booted earlier ignore the request, so only the new window reacts.
+     */
+    function openSessionInNewWindow(session: MountedSession) {
+      if (session.pending || newWindowBusy()) return
+      setNewWindowBusy(true)
+      ctx.stores.newWindowHandoff.update((draft) => {
+        draft.request = createNewWindowRequest({ server: session.server.id, session: session.id })
+      })
+      // Let the handoff reach the app's storage before the new window loads it.
+      setTimeout(() => {
+        openNewWindow()
+        setNewWindowBusy(false)
+      }, 300)
+    }
+
+    createEffect(() => {
+      const request = ctx.stores.newWindowHandoff.value.request
+      if (!shouldOpenInNewWindow(request, bootedAt)) return
+      ctx.stores.newWindowHandoff.update((draft) => {
+        delete draft.request
+      })
+      ctx.tabs.open({ server: request.server, id: request.session }, { focus: true })
+    })
 
     ctx.add(Command, () => ({
       id: "open-new-window",
