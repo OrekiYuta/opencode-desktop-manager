@@ -81,6 +81,28 @@ test("findModelForElement matches row title to model metadata", () => {
   assert.equal(findModelForElement("Unknown-Model-X", "OpenAI", models, providers), undefined)
 })
 
+test("findModelForElement requires a verified provider and an unambiguous exact model", () => {
+  const models = [
+    { id: "alias-1", modelID: "shared", providerID: "a", name: "Shared" },
+    { id: "alias-2", modelID: "shared", providerID: "a", name: "Shared" },
+    { id: "alias-3", modelID: "shared", providerID: "b", name: "Other" },
+  ]
+  const providers = [{ id: "a", name: "Provider A" }, { id: "b", name: "Provider B" }]
+  assert.equal(findModelForElement("Other", "", models, providers), undefined)
+  assert.equal(findModelForElement("Other", "Provider A", models, providers), undefined)
+  assert.equal(findModelForElement("Shared", "Provider A", models, providers), undefined)
+  assert.equal(findModelForElement("alias-1", "Provider A", models, providers)?.id, "alias-1")
+  assert.equal(findModelForElement("alias-1", "a", models, providers)?.id, "alias-1")
+  assert.equal(findModelForElement("Shar", "Provider A", models, providers), undefined)
+  assert.equal(findModelForElement("Other", "Provider B extra", models, providers), undefined)
+  assert.equal(findModelForElement("Other", "", models, providers, { providerID: "b" })?.id, "alias-3")
+  assert.equal(findModelForElement("Other", "Provider A", models, providers, { providerID: "b" }), undefined)
+  assert.equal(findModelForElement("Shared", "", models, providers, { providerID: "a" }), undefined)
+  assert.equal(findModelForElement("Other", "", models.filter((m) => m.providerID === "b"), providers), undefined)
+  assert.equal(findModelForElement("Other", "", models.filter((m) => m.providerID === "b"), providers, { providerID: "b" })?.id, "alias-3")
+  assert.equal(findModelForElement("alias-1", "Same", models, [{ id: "a", name: "Same" }, { id: "b", name: "Same" }]), undefined)
+})
+
 test("testSingleModel calls experimental.generate.text and returns success", async () => {
   let calledPrompt = ""
   let calledModel = null
@@ -302,4 +324,155 @@ test("testMultipleModels tests models concurrently and calls callbacks", async (
   assert.equal(completed.length, 3)
   assert.equal(results.filter((r) => r.status === "success").length, 2)
   assert.equal(results.filter((r) => r.status === "error").length, 1)
+})
+
+const aliasModel = { id: "alias-a", modelID: "actual-model", providerID: "workbuddy-12", name: "Alias" }
+const never = () => new Promise(() => {})
+
+test("WorkBuddy uses session hooks directly and preserves alias identity", async () => {
+  const calls = []
+  const client = {
+    experimental: { generate: { text: async () => { throw new Error("must not call stateless") } } },
+    session: {
+      create: async (input) => { calls.push(input); return { id: "probe" } },
+      generate: async (input) => { calls.push(input); return { text: "2" } },
+      remove: async (input) => { calls.push(input) },
+    },
+  }
+  const result = await testSingleModel(client, aliasModel)
+  assert.equal(result.status, "success")
+  assert.equal(result.key, "workbuddy-12:alias-a")
+  assert.equal(result.modelID, "alias-a")
+  assert.deepEqual(calls[0].model, { id: "alias-a", providerID: "workbuddy-12" })
+  assert.equal(calls[1].sessionID, "probe")
+  assert.equal(calls[2].sessionID, "probe")
+  assert.match((await testSingleModel({}, aliasModel)).error, /session API unavailable/)
+})
+
+test("experimental generation has priority; aliases remain distinct", async () => {
+  const invoked = []
+  const client = {
+    generate: { text: async () => { throw new Error("wrong API") } },
+    experimental: { generate: { text: async ({ model }) => { invoked.push(model.id); return { text: "ok" } } } },
+  }
+  const models = ["alias-a", "alias-b"].map((id) => ({ ...aliasModel, id, providerID: "other" }))
+  const results = await testMultipleModels(client, models)
+  assert.deepEqual(invoked, ["alias-a", "alias-b"])
+  assert.deepEqual(results.map((result) => [result.key, result.modelID]), [["other:alias-a", "alias-a"], ["other:alias-b", "alias-b"]])
+})
+
+test("a generic 401 never triggers session fallback", async () => {
+  let created = false
+  const result = await testSingleModel({
+    generate: { text: async () => { throw { message: "401 unauthorized" } } },
+    session: { create: async () => { created = true; return { id: "x" } }, generate: never, remove: never },
+  }, { ...aliasModel, providerID: "other" })
+  assert.equal(result.status, "error")
+  assert.equal(result.error, "401 unauthorized")
+  assert.equal(created, false)
+})
+
+test("empty responses and structured errors cannot report success or leak credentials", async () => {
+  const model = { ...aliasModel, providerID: "other" }
+  for (const response of [undefined, {}, { text: "" }, { text: "  \n" }, { text: 42 }]) {
+    const result = await testSingleModel({ generate: { text: async () => response } }, model)
+    assert.equal(result.status, "error")
+    assert.match(result.error, /no text/)
+  }
+  const secret = "sk-abcdefghijk"
+  const result = await testSingleModel({ generate: { text: async () => ({ error: { data: { message: `401 Bearer ${secret} https://example.com?token=abc` } } }) } }, model)
+  assert.equal(result.status, "error")
+  assert.doesNotMatch(result.error, /sk-abcdefghijk|token=abc/)
+  const jsonError = await testSingleModel({ generate: { text: async () => { throw new Error('{"apiKey":"private-value", "refreshToken":"another-secret"}') } } }, model)
+  assert.doesNotMatch(jsonError.error, /private-value|another-secret/)
+  assert.equal(isFreeUsageLimitError({ error: { message: "Free usage limit reached" } }), true)
+  const bad = await testSingleModel({ session: { create: async () => ({ id: "probe" }), generate: async () => ({}), remove: async () => {} } }, aliasModel)
+  assert.equal(bad.status, "error")
+  assert.match(bad.error, /no text/)
+})
+
+test("structured free-limit response triggers the session fallback", async () => {
+  const result = await testSingleModel({
+    generate: { text: async () => ({ error: { message: "Free usage limit reached" } }) },
+    session: { create: async () => ({ id: "probe" }), generate: async () => ({ text: "2" }), remove: async () => {} },
+  }, { ...aliasModel, providerID: "opencode" })
+  assert.equal(result.status, "success")
+})
+
+test("timeout and cancellation settle even if the client ignores the signal", async () => {
+  const client = { generate: { text: never } }
+  const model = { ...aliasModel, providerID: "other" }
+  const timeout = await testSingleModel(client, model, { timeoutMs: 20 })
+  assert.equal(timeout.status, "error")
+  assert.match(timeout.error, /timed out/)
+  const controller = new AbortController()
+  const pending = testSingleModel(client, model, { signal: controller.signal, timeoutMs: 1000 })
+  controller.abort()
+  const cancelled = await pending
+  assert.equal(cancelled.status, "cancelled")
+  assert.equal(cancelled.error, "Test cancelled")
+  const preCancelled = await testSingleModel(client, model, { signal: controller.signal })
+  assert.equal(preCancelled.status, "cancelled")
+})
+
+test("a late-created session is cleaned up without delaying timeout or starting generation", async () => {
+  let resolveCreate
+  let generated = false
+  const removed = []
+  const client = { session: {
+    create: () => new Promise((resolve) => { resolveCreate = resolve }),
+    generate: async () => { generated = true; return { text: "2" } },
+    remove: ({ sessionID }) => { removed.push(sessionID); return never() },
+  } }
+  const result = await testSingleModel(client, aliasModel, { timeoutMs: 20 })
+  assert.equal(result.status, "error")
+  assert.match(result.error, /timed out/)
+  resolveCreate({ id: "late" })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(removed, ["late"])
+  assert.equal(generated, false)
+})
+
+test("session generation and hanging cleanup do not block cancellation", async () => {
+  const controller = new AbortController()
+  let started
+  const generating = new Promise((resolve) => { started = resolve })
+  let removeSignal
+  const client = { session: {
+    create: async () => ({ id: "probe" }),
+    generate: () => { started(); return never() },
+    remove: (_input, options) => { removeSignal = options.signal; return never() },
+  } }
+  const pending = testSingleModel(client, aliasModel, { signal: controller.signal, timeoutMs: 1000 })
+  await generating
+  controller.abort()
+  assert.equal((await pending).status, "cancelled")
+  assert.ok(removeSignal)
+})
+
+test("session generation timeout settles and starts cleanup", async () => {
+  let removed = false
+  const result = await testSingleModel({ session: {
+    create: async () => ({ id: "probe" }),
+    generate: never,
+    remove: async () => { removed = true },
+  } }, aliasModel, { timeoutMs: 20 })
+  assert.equal(result.status, "error")
+  assert.match(result.error, /timed out/)
+  assert.equal(removed, true)
+})
+
+test("multiple-model cancellation exposes started model results to callbacks", async () => {
+  const controller = new AbortController()
+  const models = [aliasModel, { ...aliasModel, id: "second" }]
+  const completed = []
+  const pending = testMultipleModels({ session: { create: never, generate: never, remove: never } }, models, {
+    concurrency: 1, signal: controller.signal, onModelResult: (result) => completed.push(result),
+  })
+  await new Promise((resolve) => setImmediate(resolve))
+  controller.abort()
+  const results = await pending
+  assert.equal(results.length, 1)
+  assert.equal(results[0].status, "cancelled")
+  assert.deepEqual(completed, results)
 })

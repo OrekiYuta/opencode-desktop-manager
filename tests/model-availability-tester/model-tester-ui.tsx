@@ -15,7 +15,7 @@ const models = [
   })),
 ]
 const keyOf = (model: ModelTarget) => modelKey(model.providerID, model.id)
-const storageKey = "opencode:model-test-results:v1"
+const storageKey = "opencode:model-test-results:v2"
 const root = document.getElementById("root")!
 
 function createFixture() {
@@ -27,7 +27,7 @@ function createFixture() {
   let controller = new AbortController()
   let cleanup: (() => void) | undefined
   let releaseMetadata = () => {}
-  let pendingRequests: (() => void)[] = []
+  let pendingRequests: { key: string; finish: () => void }[] = []
   const calls: { key: string; signal?: AbortSignal }[] = []
   const toasts: string[] = []
   let selections = 0
@@ -44,7 +44,7 @@ function createFixture() {
         <button data-component="icon-button-v2" aria-label="Manage models">☷</button>
       </div>` : ""}
     </div>`
-  const toggle = () => '<label data-component="switch"><input type="checkbox" role="switch" aria-label="Enabled" checked /></label>'
+  const toggle = (enabled = true) => `<label data-component="switch"><input type="checkbox" role="switch" aria-label="Enabled" ${enabled ? "checked" : ""} /></label>`
   const selectorRows = (query = "") => providers.map((provider) => `
     <div data-slot="search-list-section" role="group">
       <div data-slot="search-list-header">${provider.name}</div>
@@ -85,11 +85,11 @@ function createFixture() {
         ${models.filter((model) => model.providerID === provider.id).map((model) => manage ? `
           <div class="search-list-row">
             <div class="search-list-row-text"><span class="search-list-title">${model.name}</span></div>
-            <div class="search-list-trailing">${toggle()}</div>
+            <div class="search-list-trailing">${toggle(model.enabled)}</div>
           </div>` : `
           <div data-component="settings-row">
             <div data-slot="settings-row-copy"><div data-slot="settings-row-title">${model.name}</div><div data-slot="settings-row-description"></div></div>
-            <div data-slot="settings-row-control"><div>${toggle()}</div></div>
+            <div data-slot="settings-row-control"><div>${toggle(model.enabled)}</div></div>
           </div>`).join("")}
       </div>
     </section>`).join("")
@@ -167,17 +167,18 @@ function createFixture() {
         next?.insertAdjacentHTML("beforeend", '<span data-slot="model-dialog-variant"><span class="truncate">Default</span><span>›</span></span>')
       })
     },
-    start(options: { deferMetadata?: boolean; holdRequests?: boolean } = {}) {
+    start(options: { deferMetadata?: boolean; holdRequests?: boolean; seedResults?: boolean } = {}) {
       cleanup?.()
       calls.length = 0
       toasts.length = 0
+      pendingRequests = []
       controller = new AbortController()
       const metadata = options.deferMetadata ? new Promise<void>((resolve) => { releaseMetadata = resolve }) : Promise.resolve()
       const holdRequests = options.holdRequests
-      localStorage.setItem(storageKey, JSON.stringify(models.slice(0, 2).map((model, index) => {
-        const key = modelKey(model.providerID, model.modelID)
-        return [key, { key, providerID: model.providerID, modelID: model.modelID, modelName: model.name,
-          status: index === 0 ? "success" : "error", latency: index === 0 ? 135 : 1200, testedAt: 1794571200000, error: "Fixture failure" }]
+      localStorage.setItem(storageKey, JSON.stringify((options.seedResults === false ? [] : models.slice(0, 2)).map((model, index) => {
+        const key = keyOf(model)
+        return [key, { key, providerID: model.providerID, modelID: model.id, modelName: model.name,
+          status: index === 0 ? "success" : "error", latency: index === 0 ? 135 : 1200, testedAt: Date.now(), error: "Fixture failure" }]
       })))
       document.head.append(pluginStyle)
       cleanup = setupModelTester({
@@ -194,7 +195,7 @@ function createFixture() {
                 const abort = () => reject(new Error("Cancelled"))
                 signal.addEventListener("abort", abort, { once: true })
                 const finish = () => { signal.removeEventListener("abort", abort); resolve() }
-                if (holdRequests) pendingRequests.push(finish)
+                if (holdRequests) pendingRequests.push({ key: modelKey(input.model.providerID, input.model.id), finish })
                 else queueMicrotask(finish)
               })
             }
@@ -206,6 +207,7 @@ function createFixture() {
             "modelTest.button": "Test Enabled Models", "modelTest.retest": "Retest Enabled Models",
             "modelTest.testing": `Testing (${vars.current}/${vars.total})...`, "modelTest.cancel": "Cancel",
             "modelTest.status.testing": "Testing", "modelTest.status.unavailable": "Unavailable",
+            "modelTest.status.cancelled": "Cancelled", "modelTest.retestModel": `Retest ${vars.model}`,
             "modelTest.tooltip.success": `Functional · ${vars.latency} · ${vars.time}`,
             "modelTest.tooltip.error": `Unavailable · ${vars.error} · ${vars.time}`,
           }
@@ -221,7 +223,11 @@ function createFixture() {
       pluginStyle.remove()
     },
     releaseMetadata() { releaseMetadata() },
-    releaseRequests() { pendingRequests.splice(0).forEach((finish) => finish()) },
+    releaseRequest(key: string) {
+      const index = pendingRequests.findIndex((request) => request.key === key)
+      if (index >= 0) pendingRequests.splice(index, 1)[0].finish()
+    },
+    releaseRequests() { pendingRequests.splice(0).forEach((request) => request.finish()) },
     loadNativeCSSLast() { document.head.append(nativeStyle) },
   }
 }
@@ -253,10 +259,11 @@ async function createRunner() {
     <output id="result">Ready</output><ol id="checks"></ol><div class="preview"><iframe title="Native layout fixture"></iframe></div>`
   const frame = root.querySelector("iframe")!
   const loaded = new Promise<void>((resolve) => frame.addEventListener("load", () => resolve(), { once: true }))
-  frame.src = "/tests/model-tester.html?frame=1"
+  frame.src = new URL("./model-tester.html?frame=1", location.href).href
   await loaded
   const child = frame.contentWindow as FixtureWindow
   const fixture = child.modelTesterFixture!
+  if (!fixture) throw new Error(`Fixture failed to initialize at ${frame.src}`)
   const doc = child.document
   const output = root.querySelector<HTMLOutputElement>("#result")!
   const checks = root.querySelector("#checks")!
@@ -322,7 +329,7 @@ async function createRunner() {
       for (const [index, model] of models.slice(0, 2).entries()) {
         const row = select(`[data-option-key="${keyOf(model)}"]`)
         const badge = row.querySelector<HTMLElement>(":scope > .odm-model-status")!
-        assert(badge?.dataset.modelKey === modelKey(model.providerID, model.modelID), "Alias/result key mismatch")
+        assert(badge?.dataset.modelKey === keyOf(model), "Alias/result key mismatch")
         assert(badge.classList.contains(`odm-model-status--${index === 0 ? "success" : "error"}`), "Wrong provider result")
       }
       assert(child.getComputedStyle(select('[data-slot="search-list-section"]')).display === "contents", "Provider group layout changed")
@@ -332,7 +339,7 @@ async function createRunner() {
       const row = select(`[data-option-key="${keyOf(models[0])}"]`)
       row.dataset.optionKey = keyOf(models[1])
       await paint()
-      assert(row.querySelector<HTMLElement>(".odm-model-status")?.dataset.modelKey === modelKey(models[1].providerID, models[1].modelID), "Stale badge on reused row")
+      assert(row.querySelector<HTMLElement>(".odm-model-status")?.dataset.modelKey === keyOf(models[1]), "Stale badge on reused row")
       row.dataset.optionKey = keyOf(models[0])
       await paint()
     })
@@ -422,6 +429,18 @@ async function createRunner() {
       assert(fixture.toggles === before, "Retest toggled model visibility")
       assert(doc.querySelectorAll(".odm-model-status").length === 2, "Non-model switch received a badge")
     })
+    await test("Batch targets follow model metadata even if visible switches disagree", async () => {
+      fixture.start()
+      await paint()
+      const rows = Array.from(doc.querySelectorAll<HTMLElement>('[data-component="settings-row"]'))
+      const enabled = rows.find((row) => row.querySelector('[data-slot="settings-row-title"]')?.textContent === models[0].name)!
+      const disabled = rows.find((row) => row.querySelector('[data-slot="settings-row-title"]')?.textContent === models[2].name)!
+      enabled.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked = false
+      disabled.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked = true
+      select(".odm-test-btn").click()
+      await waitFor(() => fixture.calls.length === 2 && !select(".odm-test-btn").hasAttribute("disabled"))
+      assert(fixture.calls.map((call) => call.key).sort().join() === models.slice(0, 2).map(keyOf).sort().join(), "Batch used switches instead of enabled metadata")
+    })
     await test("Settings and selector can coexist without stealing toolbars", async () => {
       fixture.mount("both")
       await paint()
@@ -501,15 +520,47 @@ async function createRunner() {
       await paint()
       assert(doc.querySelectorAll(".odm-model-status").length === 2, "Late metadata did not render results")
     })
-    await test("Cancel stops model requests and clears pending test indicators", async () => {
+    await test("Cancel restores previous results without marking interrupted models unavailable", async () => {
       fixture.start({ holdRequests: true })
       await paint()
+      const before = child.localStorage.getItem(storageKey)
       select(".odm-test-btn").click()
       await waitFor(() => fixture.calls.length === 2)
       select(".odm-cancel-btn").click()
       await waitFor(() => !select(".odm-test-btn").hasAttribute("disabled"))
       assert(fixture.calls.every((call) => call.signal?.aborted), "Cancel did not abort the requests")
       assert(!doc.querySelector(".odm-model-status--testing"), "Cancelled models still show testing")
+      for (const [index, model] of models.slice(0, 2).entries()) {
+        const badge = select(`[data-option-key="${keyOf(model)}"] .odm-model-status`)
+        assert(badge.classList.contains(`odm-model-status--${index === 0 ? "success" : "error"}`), "Previous model status was not restored")
+      }
+      assert(child.localStorage.getItem(storageKey) === before, "Cancellation changed stored results")
+      fixture.releaseRequests()
+    })
+    await test("Cancel without previous results leaves no unavailable badges or stored failures", async () => {
+      fixture.start({ holdRequests: true, seedResults: false })
+      await paint()
+      select(".odm-test-btn").click()
+      await waitFor(() => fixture.calls.length === 2)
+      select(".odm-cancel-btn").click()
+      await waitFor(() => !select(".odm-test-btn").hasAttribute("disabled"))
+      assert(!doc.querySelector(".odm-model-status"), "Cancelled models acquired badges")
+      assert(JSON.parse(child.localStorage.getItem(storageKey) || "[]").length === 0, "Cancelled models acquired stored results")
+      fixture.releaseRequests()
+    })
+    await test("Cancel preserves a completed result while discarding an interrupted request", async () => {
+      fixture.start({ holdRequests: true, seedResults: false })
+      await paint()
+      select(".odm-test-btn").click()
+      await waitFor(() => fixture.calls.length === 2)
+      fixture.releaseRequest(keyOf(models[0]))
+      await waitFor(() => !!doc.querySelector(`[data-option-key="${keyOf(models[0])}"] .odm-model-status--success`))
+      select(".odm-cancel-btn").click()
+      await waitFor(() => !select(".odm-test-btn").hasAttribute("disabled"))
+      assert(!!doc.querySelector(`[data-option-key="${keyOf(models[0])}"] .odm-model-status--success`), "Completed result was lost")
+      assert(!doc.querySelector(`[data-option-key="${keyOf(models[1])}"] .odm-model-status`), "Interrupted model acquired a badge")
+      const stored = JSON.parse(child.localStorage.getItem(storageKey) || "[]")
+      assert(stored.length === 1 && stored[0][0] === keyOf(models[0]) && stored[0][1].status === "success", "Stored results include a cancelled model or lost the completed model")
       fixture.releaseRequests()
     })
     await test("Context abort cancels in-flight tests without reinjecting UI", async () => {
