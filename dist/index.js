@@ -2811,8 +2811,15 @@ async function setupWorkBuddyProviders(ctx, environment = {
         if (!isTarget(event.request) || event.request.method !== "POST") throw new Error("Unexpected WorkBuddy request destination");
         const snap = snapshots.get(id);
         if (!snap || stopped) throw new Error("WorkBuddy account is no longer available");
-        if (publishedRevision !== revision) throw new Error("WorkBuddy inventory is being refreshed; retry the request");
         const atStart = revision;
+        let connection = snap.connection;
+        if (publishedRevision !== revision) {
+          const current = (await getConnections()).find((item) => item.key === snap.key && item.integrationID === snap.integrationID);
+          if (!current) throw new Error("WorkBuddy account is no longer available");
+          const [currentId] = await readWorkBuddyProviderIds(ctx.storage, [current]);
+          if (currentId !== id) throw new Error("WorkBuddy identity mapping changed; retry after refresh");
+          connection = current.connection;
+        }
         let parsed;
         try {
           parsed = await event.request.clone().json();
@@ -2822,7 +2829,7 @@ async function setupWorkBuddyProviders(ctx, environment = {
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || typeof parsed.model !== "string" || !parsed.model) {
           throw new Error("Invalid WorkBuddy request body");
         }
-        const cred = await ctx.integration.connection.resolve(snap.connection);
+        const cred = await ctx.integration.connection.resolve(connection);
         const [storedId] = await readWorkBuddyProviderIds(ctx.storage, [snap]);
         if (stopped || revision !== atStart || snapshots.get(id) !== snap) throw new Error("WorkBuddy account changed; retry the request");
         if (storedId !== id) throw new Error("WorkBuddy identity mapping changed; retry after refresh");
@@ -2880,10 +2887,11 @@ async function setupWorkBuddyProviders(ctx, environment = {
   }
   function startRefresh() {
     if (!refreshTask) {
-      refreshTask = refresh().finally(() => {
+      refreshTask = refresh().catch((error) => {
+        console.error("[workbuddy] inventory refresh failed:", error);
+      }).finally(() => {
         refreshTask = void 0;
-        if (!stopped && revision > attemptedRevision) void startRefresh().catch(() => {
-        });
+        if (!stopped && revision > attemptedRevision) void startRefresh();
       });
     }
     return refreshTask;
