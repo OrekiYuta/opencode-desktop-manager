@@ -1,44 +1,17 @@
 # opencode-desktop-manager
 
-A session management, favorites, Copilot Fusion router, and bilingual writing plugin for **OpenCode V2**.
+Personal enhancements for OpenCode Desktop that make everyday use smoother. Built for **OpenCode V2**.
 
 ## Features
 
-- **GitHub Copilot Fusion Support (Server Plugin):**
-  - Registers the `github-copilot/fusion` model with variants (`#standard`, `#high`, `#max`).
-  - Seamlessly routes conversation turns via GitHub Copilot's `/auto` routing endpoint using your existing Copilot OAuth connection.
-  - Automatically manages sticky sessions, anchor model degradation, and session token caching.
-- **GitHub Copilot Usage (Desktop + Server Plugin):**
-  - Opens an account-wide usage dialog from the titlebar next to Session Manager or from the command palette.
-  - Shows the GitHub username when available, Copilot plan, AI credits, reset and snapshot times, and a manual refresh button. Values that cannot be verified are shown as unavailable.
-  - Uses the active OpenCode GitHub Copilot OAuth connection on the server. It queries GitHub's internal `copilot_internal/user` endpoint and the authenticated GitHub user endpoint; no model request is made. Credentials and raw responses are never sent to the GUI.
-  - GitHub's internal endpoint is undocumented and may change; its credit fields have not been verified for every Copilot plan. Data may be delayed or temporarily unavailable. The dialog labels stale data and authorization or network failures.
-- **Model Tester (GUI Plugin):**
-  - Instant latency and functional testing for all enabled models directly inside OpenCode's Model Settings dialog.
-  - Visual badges with latency metrics, status tooltips, and re-test capabilities.
-- **Right Phrase (GUI Plugin):**
-  - **Say it:** Turns Chinese into five natural English expressions ordered from casual to formal, each with a short tone note.
-  - **Reply:** Translates a received English message into Chinese and suggests five English replies with their Chinese meanings.
-  - Opens from the titlebar or the command palette (`/right-phrase`). Uses the model and variant currently selected in the session composer; without an open session it uses the OpenCode service default.
-  - Generates only on request, supports cancellation and a timeout, and never sends anything automatically. Results can be copied or inserted into the composer for review.
-  - Does not save history and does not read the current conversation, project files, or clipboard.
-- **New Window (GUI Plugin):**
-  - Adds a **New Window** button in the titlebar beside **Session Manager**, plus a **New Window** command in the command palette.
-  - Triggers the desktop app's built-in `Ctrl+Shift+N` (`Cmd+Shift+N` on macOS) action, so several sessions can run side by side, one per window.
-  - Replays the app's own shortcut instead of using private window APIs.
-- **Session Manager (GUI Plugin):**
-  - **Session Header (☆ / ★):** Click **☆ Favorite this session** in the timeline header to save the session. The button toggles to **★ Favorited**; click again to unfavorite. Compact headers show only the star. Each session tracks its own state.
-  - **Titlebar Entry:** A persistent **Session Manager** button in the window titlebar opens the floating manager dialog directly, without navigating to Settings.
-  - **Collapsible Project Groups:** Favorites and recent sessions are grouped by their detected repository or workspace directory. Each group shows the project name, root directory, and session count.
-    - Recent sessions start **collapsed** by default to reduce clutter.
-    - Favorite sessions start **expanded** by default.
-    - **Expand all projects** and **Collapse all projects** buttons allow fast bulk toggling.
-  - **Quick Search:** Live search filters by project name, directory path, session title, and session ID. Matching groups automatically expand. Clearing the search restores previous fold states.
-  - **Split-Pane Layout:** Favorites appear in a left pane and recent sessions in a wider right pane. Both panes scroll independently, and the layout falls back to stacked sections on narrower dialogs or windows.
-  - **Open Recent Sessions:** Each recent session card has an **Open** button beside **Favorite** and **Delete**. It switches the desktop app to that session and closes the manager, using the same availability check as opening a favorite.
-  - **Session Cards:** Cards adapt to the available pane width. Favorite cards offer **Open** and **Unfavorite**; recent cards offer **Open**, **Favorite**, and **Delete**. **Unfavorite only removes the entry—it never deletes actual chat history**.
-  - **Cross-Project Cleanup with Confirmation:** Bulk delete unpinned, non-archived root sessions and their child sessions across projects with safety confirmation. Favorites are strictly protected.
-  - **Seamless Migration:** Automatically imports past bookmarks and pins from legacy `opencode-ui-manager` stores if present.
+- **Session Manager** — Browse, group, search, and reopen sessions from a titlebar dialog.
+- **Session Favorites** — Pin important sessions and migrate earlier bookmarks.
+- **GitHub Copilot Fusion** — Route Copilot turns through Fusion variants with the existing OAuth connection.
+- **GitHub Copilot Usage** — Check plan, credits, and reset times from the titlebar.
+- **WorkBuddy Usage & Check-in** — Track multiple WorkBuddy accounts, credits, and daily rewards.
+- **Model Tester** — Measure latency and availability of enabled models in Model Settings.
+- **Right Phrase** — Generate English phrasing and reply drafts from the titlebar.
+- **New Window** — Open another desktop window with the app's own shortcut.
 
 ## Installation
 

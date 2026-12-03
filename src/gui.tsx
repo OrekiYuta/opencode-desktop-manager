@@ -32,6 +32,9 @@ import { formatUsageDate, isCreditQuota, usedPercentage } from "./github-copilot
 import usageCss from "./github-copilot-usage/usage.css?inline"
 import rightPhraseCss from "./right-phrase/right-phrase.css?inline"
 import { setupRightPhrase } from "./right-phrase/index"
+import { WorkBuddyRpc, type WorkBuddySummaryResult } from "./workbuddy/rpc"
+import { WorkBuddyDialog } from "./workbuddy/dialog"
+import workbuddyCss from "./workbuddy/workbuddy.css?inline"
 
 const PAGE_SIZE = 100
 
@@ -171,6 +174,7 @@ const definition = Plugin.define({
     ctx.add(Style, modelTesterCss)
     ctx.add(Style, usageCss)
     ctx.add(Style, rightPhraseCss)
+    ctx.add(Style, workbuddyCss)
     ctx.add(TitlebarItem, (): TitlebarItem => ({
       id: "new-window",
       label: ctx.t("command.newWindow"),
@@ -502,6 +506,86 @@ const definition = Plugin.define({
       run: () => {
         if (managerOpen()) managerDialog?.close()
         else openManager()
+      },
+    }))
+
+    const [workbuddyOpen, setWorkbuddyOpen] = createSignal(false)
+    const [cachedWorkbuddyResult, setCachedWorkbuddyResult] = createSignal<WorkBuddySummaryResult>()
+    let workbuddyDialog: DialogHandle | undefined
+    let workbuddyPollGeneration = 0
+    let workbuddyPolling = false
+    let workbuddyDisposed = false
+
+    async function backgroundPollWorkbuddy() {
+      // The dialog runs its own polling; don't let an older background response
+      // overwrite a refresh or check-in result from the open dialog.
+      if (workbuddyOpen() || workbuddyPolling) return
+      const generation = workbuddyPollGeneration
+      workbuddyPolling = true
+      try {
+        const res = await ctx.client.rpc(WorkBuddyRpc).get({ refresh: false }, { signal: ctx.signal })
+        if (!workbuddyDisposed && generation === workbuddyPollGeneration) setCachedWorkbuddyResult(res as WorkBuddySummaryResult)
+      } catch {
+        if (!workbuddyDisposed && generation === workbuddyPollGeneration) {
+          setCachedWorkbuddyResult((previous) => previous ? { ...previous, stale: true } : previous)
+        }
+      } finally {
+        workbuddyPolling = false
+      }
+    }
+    void backgroundPollWorkbuddy()
+    const wbPollInterval = setInterval(() => void backgroundPollWorkbuddy(), 5 * 60_000)
+    onCleanup(() => {
+      workbuddyDisposed = true
+      clearInterval(wbPollInterval)
+    })
+
+    function openWorkbuddy() {
+      if (workbuddyOpen()) return
+      workbuddyPollGeneration++
+      setWorkbuddyOpen(true)
+      workbuddyDialog = ctx.dialogs.open((dialog) => {
+        onCleanup(() => {
+          workbuddyDialog = undefined
+          setWorkbuddyOpen(false)
+        })
+        return (
+          <WorkBuddyDialog
+            dialog={dialog}
+            ui={ctx.ui}
+            client={ctx.client}
+            signal={ctx.signal}
+            initialResult={cachedWorkbuddyResult()}
+            onResultChange={setCachedWorkbuddyResult}
+          />
+        )
+      })
+    }
+
+    ctx.add(Command, () => ({
+      id: "open-workbuddy-usage",
+      title: "Open WorkBuddy Usage",
+      group: "WorkBuddy Usage",
+      run: openWorkbuddy,
+    }))
+
+    const workbuddyUsageTitlebarLabel = createMemo(() => {
+      const res = cachedWorkbuddyResult()
+      if (res?.combinedBalanceText) {
+        return `WorkBuddy Usage (${res.combinedBalanceText})`
+      }
+      return "WorkBuddy Usage"
+    })
+
+    ctx.add(TitlebarItem, (): TitlebarItem => ({
+      id: "workbuddy-usage",
+      label: workbuddyUsageTitlebarLabel(),
+      title: "opencode-desktop-manager: Open WorkBuddy Usage",
+      icon: "brain",
+      pressed: workbuddyOpen(),
+      run: () => {
+        if (workbuddyOpen()) workbuddyDialog?.close()
+        else openWorkbuddy()
       },
     }))
 

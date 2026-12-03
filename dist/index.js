@@ -1161,6 +1161,1366 @@ var UsageService = class {
   }
 };
 
+// src/workbuddy/rpc.ts
+import { Rpc as Rpc2 } from "@opencode/plugin/rpc";
+var creditSummarySchema = {
+  type: "object",
+  properties: {
+    remaining: { type: ["number", "null"] },
+    total: { type: ["number", "null"] },
+    used: { type: ["number", "null"] },
+    nextRefresh: { type: ["string", "null"] },
+    earliestExpiry: { type: ["string", "null"] }
+  },
+  required: ["remaining", "total", "used", "nextRefresh", "earliestExpiry"],
+  additionalProperties: false
+};
+var accountSchema = {
+  type: "object",
+  properties: {
+    providerId: { type: "string" },
+    connectionId: { type: "string" },
+    nick: { type: ["string", "null"] },
+    phone: { type: ["string", "null"] },
+    uid: { type: ["string", "null"] },
+    domain: { type: "string" },
+    modelsCount: { type: ["number", "null"] },
+    sampleModel: { type: ["string", "null"] },
+    totalCredits: { type: ["number", "null"] },
+    overviewCredits: { anyOf: [creditSummarySchema, { type: "null" }] },
+    baseCredits: { anyOf: [creditSummarySchema, { type: "null" }] },
+    rewardCredits: { anyOf: [creditSummarySchema, { type: "null" }] },
+    monthlyGrant: { type: ["number", "null"] },
+    bonusRewards: { type: ["number", "null"] },
+    recentUsed: { type: ["number", "null"] },
+    earliestExpiry: { type: ["string", "null"] },
+    streakDays: { type: ["number", "null"] },
+    checkedInToday: { type: ["boolean", "null"] },
+    isAmbassador: { type: ["boolean", "null"] }
+  },
+  required: [
+    "providerId",
+    "connectionId",
+    "nick",
+    "phone",
+    "uid",
+    "domain",
+    "modelsCount",
+    "sampleModel",
+    "totalCredits",
+    "overviewCredits",
+    "baseCredits",
+    "rewardCredits",
+    "monthlyGrant",
+    "bonusRewards",
+    "recentUsed",
+    "earliestExpiry",
+    "streakDays",
+    "checkedInToday"
+  ],
+  additionalProperties: false
+};
+var checkinResultSchema = {
+  type: "object",
+  properties: {
+    providerId: { type: "string" },
+    success: { type: "boolean" },
+    creditAdded: { type: "number" },
+    streakDays: { type: "number" },
+    message: { type: ["string", "null"] }
+  },
+  required: ["providerId", "success", "creditAdded", "streakDays"],
+  additionalProperties: false
+};
+var WorkBuddyRpc = Rpc2.define({
+  id: "workbuddy-usage",
+  events: {},
+  methods: {
+    get: {
+      input: {
+        type: "object",
+        properties: { refresh: { type: "boolean" } },
+        required: ["refresh"],
+        additionalProperties: false
+      },
+      output: {
+        type: "object",
+        properties: {
+          accounts: {
+            type: "array",
+            items: accountSchema
+          },
+          combinedBalanceText: { type: "string" },
+          lastUpdated: { type: "number" },
+          stale: { type: "boolean" }
+        },
+        required: ["accounts", "combinedBalanceText", "lastUpdated", "stale"],
+        additionalProperties: false
+      }
+    },
+    checkinAll: {
+      input: {
+        type: "object",
+        properties: {},
+        additionalProperties: false
+      },
+      output: {
+        type: "object",
+        properties: {
+          results: {
+            type: "array",
+            items: checkinResultSchema
+          },
+          claimedCount: { type: "number" },
+          totalAdded: { type: "number" },
+          accounts: {
+            type: "array",
+            items: accountSchema
+          },
+          combinedBalanceText: { type: "string" }
+        },
+        required: ["results", "claimedCount", "totalAdded", "accounts", "combinedBalanceText"],
+        additionalProperties: false
+      }
+    }
+  }
+});
+
+// src/workbuddy/identity.ts
+import { createHash as createHash4 } from "node:crypto";
+var STORAGE_KEY = "workbuddy/provider-identities/v1";
+var queue = Promise.resolve();
+function workBuddyConnectionKey(integrationID, connection) {
+  const identity = connection?.type === "env" ? connection.name : connection?.id;
+  if (typeof identity !== "string" || !identity || !integrationID) return void 0;
+  return JSON.stringify([integrationID, connection.type === "env" ? "env" : "credential", identity]);
+}
+function digest(identity) {
+  const key = workBuddyConnectionKey(identity.integrationID, identity.connection);
+  if (!key) throw new Error("WorkBuddy connection has no stable identity");
+  return createHash4("sha256").update(key).digest("hex");
+}
+function validate(value) {
+  if (value === void 0) return { version: 1, entries: [] };
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid WorkBuddy identity storage");
+  const obj = value;
+  if (obj.version !== 1 || !Array.isArray(obj.entries)) throw new Error("Invalid WorkBuddy identity storage");
+  const keys = /* @__PURE__ */ new Set();
+  const numbers = /* @__PURE__ */ new Set();
+  for (const entry of obj.entries) {
+    if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== "string" || !/^[a-f0-9]{64}$/.test(entry[0]) || !Number.isSafeInteger(entry[1]) || entry[1] < 1 || keys.has(entry[0]) || numbers.has(entry[1])) {
+      throw new Error("Invalid WorkBuddy identity storage");
+    }
+    keys.add(entry[0]);
+    numbers.add(entry[1]);
+  }
+  return { version: 1, entries: obj.entries.map((entry) => [entry[0], entry[1]]) };
+}
+function assignWorkBuddyProviderIds(storage, identities) {
+  const run = queue.then(async () => {
+    const keys = identities.map(digest);
+    const mapping = validate(await storage.get(STORAGE_KEY));
+    const byKey = new Map(mapping.entries);
+    let next = mapping.entries.reduce((max, [, n]) => Math.max(max, n), 0) + 1;
+    let changed = false;
+    for (const key of keys) {
+      if (byKey.has(key)) continue;
+      if (!Number.isSafeInteger(next)) throw new Error("WorkBuddy provider ID space exhausted");
+      byKey.set(key, next);
+      mapping.entries.push([key, next++]);
+      changed = true;
+    }
+    if (changed) {
+      await storage.set(STORAGE_KEY, mapping);
+      const readBack = validate(await storage.get(STORAGE_KEY));
+      if (JSON.stringify(readBack) !== JSON.stringify(mapping)) throw new Error("Conflicting WorkBuddy identity storage write");
+    }
+    return keys.map((key) => `workbuddy-${byKey.get(key)}`);
+  });
+  queue = run.then(() => {
+  }, () => {
+  });
+  return run;
+}
+async function readWorkBuddyProviderIds(storage, identities) {
+  await queue;
+  const byKey = new Map(validate(await storage.get(STORAGE_KEY)).entries);
+  return identities.map((identity) => {
+    const number2 = byKey.get(digest(identity));
+    return number2 === void 0 ? void 0 : `workbuddy-${number2}`;
+  });
+}
+
+// src/workbuddy/view.ts
+function formatCredits(value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "\u2014";
+  return new Intl.NumberFormat(void 0, { maximumFractionDigits: 6 }).format(value);
+}
+function formatCombinedBalance(accounts) {
+  if (!accounts.some((account) => account.totalCredits !== null)) return "";
+  return accounts.map((acc) => formatCredits(acc.totalCredits)).join(" / ");
+}
+
+// src/workbuddy/service.ts
+var DEFAULT_ENV = {
+  serverUrl: "https://copilot.tencent.com",
+  domain: "www.codebuddy.cn"
+};
+function finiteNonNegative(value) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
+  return value;
+}
+function resourceCapacity(value) {
+  if (typeof value === "number") return finiteNonNegative(value);
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  if (!/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)) return null;
+  return finiteNonNegative(Number(text));
+}
+function normalizedCapacity(value) {
+  if (!Number.isFinite(value)) return null;
+  return Number(value.toFixed(10));
+}
+var BASE_CODES = /* @__PURE__ */ new Set([
+  "TCACA_code_008_cfWoLwvjU4",
+  "TCACA_code_023_4xbGhMrE6q",
+  "TCACA_code_026_BaESVICNoi",
+  "TCACA_code_027_0FCGVA6vSa",
+  "TCACA_code_035_ArVxJcGDsm",
+  "TCACA_code_039_KRcQj7wUat",
+  "TCACA_code_040_mi9rCYg46x",
+  "TCACA_code_043_6oIkxT7Z0S"
+]);
+var REWARD_CODES = /* @__PURE__ */ new Set([
+  "TCACA_code_007_nzdH5h4Nl0",
+  "TCACA_code_029_6wCGEWquYy",
+  "TCACA_code_030_BjSt89qTvr"
+]);
+var OTHER_CODES = /* @__PURE__ */ new Set([
+  "TCACA_code_001_PqouKr6QWV",
+  "TCACA_code_002_AkiJS3ZHF5",
+  "TCACA_code_003_FAnt7lcmRT",
+  "TCACA_code_005_maRGyrHhw1",
+  "TCACA_code_006_DbXS0lrypC",
+  "TCACA_code_009_0XmEQc2xOf",
+  "TCACA_code_028_NtpWi0jzXs",
+  "TCACA_code_036_lupO5WgNdG",
+  "TCACA_code_037_WxOD3MpI2o",
+  "TCACA_code_038_OhvqZtiPKr"
+]);
+var PAID_PACKAGE_CODES = /* @__PURE__ */ new Set([
+  "TCACA_code_002_AkiJS3ZHF5",
+  "TCACA_code_005_maRGyrHhw1",
+  "TCACA_code_003_FAnt7lcmRT",
+  "TCACA_code_023_4xbGhMrE6q",
+  "TCACA_code_026_BaESVICNoi",
+  "TCACA_code_027_0FCGVA6vSa",
+  "TCACA_code_043_6oIkxT7Z0S",
+  "TCACA_code_009_0XmEQc2xOf",
+  "TCACA_code_038_OhvqZtiPKr",
+  "TCACA_code_036_lupO5WgNdG"
+]);
+var FREE_PACKAGE_CODES = /* @__PURE__ */ new Set([
+  "TCACA_code_001_PqouKr6QWV",
+  "TCACA_code_008_cfWoLwvjU4",
+  "TCACA_code_035_ArVxJcGDsm",
+  "TCACA_code_006_DbXS0lrypC",
+  "TCACA_code_039_KRcQj7wUat",
+  "TCACA_code_040_mi9rCYg46x",
+  "TCACA_code_007_nzdH5h4Nl0",
+  "TCACA_code_028_NtpWi0jzXs",
+  "TCACA_code_037_WxOD3MpI2o",
+  "TCACA_code_029_6wCGEWquYy",
+  "TCACA_code_030_BjSt89qTvr"
+]);
+var RESOURCE_PAGE_SIZE = 200;
+var RESOURCE_MAX_PAGES = 10;
+function categorySummary(packages, codes) {
+  const selected = packages.filter((pkg) => codes.has(pkg.PackageCode));
+  if (!selected.length) return null;
+  const sum = (field) => {
+    let result = 0;
+    for (const pkg of selected) {
+      const value = resourceCapacity(pkg[field]);
+      if (value === null || !Number.isFinite(result + value)) return null;
+      result += value;
+      if (!Number.isFinite(result)) return null;
+    }
+    return normalizedCapacity(result);
+  };
+  return {
+    remaining: sum("CycleRemainCapacity"),
+    total: sum("CycleTotalCapacity"),
+    used: sum("CycleUsedCapacity"),
+    nextRefresh: null,
+    earliestExpiry: null
+  };
+}
+function billingDate(value) {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  if (typeof value === "string" && !value.trim()) return null;
+  const dateValue = typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value.trim()) : value;
+  if (typeof dateValue === "number" && (!Number.isFinite(dateValue) || dateValue <= 0)) return null;
+  const date = new Date(dateValue);
+  return Number.isFinite(date.getTime()) && date.getTime() > 0 ? date.toISOString() : null;
+}
+function earliestDate(values) {
+  const dates = values.map(billingDate).filter((value) => value !== null);
+  if (!dates.length) return null;
+  return dates.sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+}
+function billingDateTime(value) {
+  const pad = (part) => String(part).padStart(2, "0");
+  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())} ${pad(value.getHours())}:${pad(value.getMinutes())}:${pad(value.getSeconds())}`;
+}
+function slicePeriodRange(now = /* @__PURE__ */ new Date()) {
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(now);
+  end.setHours(23, 59, 59, 0);
+  return { SlicePeriodStartTime: billingDateTime(start), SlicePeriodEndTime: billingDateTime(end) };
+}
+function datesForCategory(summary, packages, codes, paidPackages, freePackages, showRefresh) {
+  if (!summary) return null;
+  const selectedCodes = new Set(packages.filter((pkg) => codes.has(pkg.PackageCode)).map((pkg) => pkg.PackageCode));
+  const needsPaid = [...selectedCodes].some((code) => PAID_PACKAGE_CODES.has(code));
+  const needsFree = [...selectedCodes].some((code) => FREE_PACKAGE_CODES.has(code));
+  if ([...selectedCodes].some((code) => !PAID_PACKAGE_CODES.has(code) && !FREE_PACKAGE_CODES.has(code))) {
+    return summary;
+  }
+  if (needsPaid && paidPackages === null || needsFree && freePackages === null) return summary;
+  const datePackages = [
+    ...needsPaid ? paidPackages ?? [] : [],
+    ...needsFree ? freePackages ?? [] : []
+  ].filter((pkg) => pkg && selectedCodes.has(pkg.PackageCode));
+  const expiryValues = datePackages.map((pkg) => pkg.DeductionEndTime || pkg.ExpiredTime || pkg.CycleEndTime);
+  const refreshValues = showRefresh ? datePackages.map((pkg) => {
+    const cycleEnd = billingDate(pkg.CycleEndTime);
+    return cycleEnd ? Date.parse(cycleEnd) + 1e3 : null;
+  }) : [];
+  return {
+    ...summary,
+    nextRefresh: earliestDate(refreshValues),
+    earliestExpiry: earliestDate(expiryValues)
+  };
+}
+function nonEmptyString(value) {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
+}
+function phoneFromLabel(label) {
+  if (!label) return null;
+  if (/^\d{6,}$/.test(label)) return label;
+  return label.match(/\((\d{6,})\)/)?.[1] ?? null;
+}
+function accountClaim(payload, keys) {
+  for (const key of keys) {
+    const value = nonEmptyString(payload?.[key]);
+    if (value) return value;
+  }
+  return null;
+}
+function decodeJwt(token) {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3 || !parts[1]) return null;
+    const payload = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const pad = "=".repeat((4 - payload.length % 4) % 4);
+    const decoded = JSON.parse(Buffer.from(payload + pad, "base64").toString("utf8"));
+    return decoded && typeof decoded === "object" && !Array.isArray(decoded) ? decoded : null;
+  } catch {
+    return null;
+  }
+}
+var WorkBuddyService = class _WorkBuddyService {
+  static REQUEST_TIMEOUT_MS = 8e3;
+  integration;
+  storage;
+  fetcher;
+  environment;
+  cachedSummary = null;
+  cachedAt = 0;
+  inFlightGet = null;
+  inFlightGeneration = 0;
+  cacheGeneration = 0;
+  inFlightCheckin = null;
+  constructor(ctx, fetcher = fetch, environment = DEFAULT_ENV) {
+    this.integration = ctx.integration;
+    this.storage = ctx.storage;
+    this.fetcher = fetcher;
+    this.environment = environment;
+  }
+  async listConnections() {
+    const connections = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const integrationID of ["codebuddy", "workbuddy"]) {
+      if (typeof this.integration.get !== "function") continue;
+      try {
+        const response = await this.integration.get({ integrationID });
+        const list = response?.data?.connections;
+        if (!Array.isArray(list)) continue;
+        for (const connection of list) {
+          if (!connection || typeof connection !== "object") continue;
+          const identityConnection = {
+            type: typeof connection.type === "string" ? connection.type : void 0,
+            id: typeof connection.id === "string" ? connection.id : void 0,
+            name: typeof connection.name === "string" ? connection.name : void 0
+          };
+          const connectionId = workBuddyConnectionKey(integrationID, identityConnection);
+          if (!connectionId || seen.has(connectionId)) continue;
+          seen.add(connectionId);
+          connections.push({
+            integrationID,
+            connection,
+            connectionId,
+            identity: { integrationID, connection: identityConnection }
+          });
+        }
+      } catch {
+      }
+    }
+    return connections;
+  }
+  async assignedConnections() {
+    try {
+      const connections = await this.listConnections();
+      const providerIds = await readWorkBuddyProviderIds(this.storage, connections.map((item) => item.identity));
+      return connections.flatMap((connection, index) => {
+        const providerId = providerIds[index];
+        return providerId ? [{ ...connection, providerId }] : [];
+      }).sort((a, b) => Number(a.providerId.slice(10)) - Number(b.providerId.slice(10)));
+    } catch {
+      return [];
+    }
+  }
+  async getAccountCredentials(connection) {
+    try {
+      const credential = await this.integration.connection.resolve(connection);
+      const token = credential?.type === "oauth" ? nonEmptyString(credential.access) : credential?.type === "key" ? nonEmptyString(credential.key) : null;
+      if (!token) return null;
+      const payload = decodeJwt(token);
+      const uid = accountClaim(payload, ["uid", "user_id", "userId", "sub"]);
+      return { token, uid, payload };
+    } catch {
+      return null;
+    }
+  }
+  buildHeaders(token, uid) {
+    const headers = {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Domain": this.environment.domain,
+      // The billing endpoint rejects generic runtime user agents. Match the
+      // existing WorkBuddy provider's client identification.
+      "User-Agent": "VSCode/1.119.0 CodeBuddy/4.9.29177644"
+    };
+    if (uid) headers["X-User-Id"] = uid;
+    return headers;
+  }
+  request(input, init) {
+    return this.fetcher(input, {
+      ...init,
+      signal: AbortSignal.timeout(_WorkBuddyService.REQUEST_TIMEOUT_MS)
+    });
+  }
+  async fetchResourcePackages(token, uid, packageCodes, free) {
+    const accounts = [];
+    let totalCount = 0;
+    for (let pageNumber = 1; pageNumber <= RESOURCE_MAX_PAGES; pageNumber++) {
+      const body = {
+        PageNumber: pageNumber,
+        PageSize: RESOURCE_PAGE_SIZE,
+        Status: [0, 3],
+        PackageCodes: packageCodes,
+        ...free ? slicePeriodRange() : { NeedRenewInfo: true }
+      };
+      try {
+        const response = await this.request(
+          `${this.environment.serverUrl}/billing/meter/get-user-resource-${free ? "free" : "paid"}-packages`,
+          {
+            method: "POST",
+            headers: this.buildHeaders(token, uid),
+            body: JSON.stringify(body)
+          }
+        );
+        if (!response.ok) return null;
+        const json = await response.json();
+        const data = json?.data;
+        if (json?.code !== 0 || !Array.isArray(data?.Accounts)) return null;
+        accounts.push(...data.Accounts);
+        const pageTotal = finiteNonNegative(data.TotalCount);
+        if (pageTotal !== null) totalCount = pageTotal;
+        if (data.Accounts.length < RESOURCE_PAGE_SIZE || totalCount > 0 && accounts.length >= totalCount) return accounts;
+      } catch {
+        return null;
+      }
+    }
+    return totalCount > accounts.length || accounts.length >= RESOURCE_PAGE_SIZE * RESOURCE_MAX_PAGES ? null : accounts;
+  }
+  async fetchCheckinStatus(token, uid) {
+    try {
+      const response = await this.request(`${this.environment.serverUrl}/v2/billing/meter/checkin-activity-status`, {
+        method: "POST",
+        headers: this.buildHeaders(token, uid),
+        body: "{}"
+      });
+      if (!response.ok) return null;
+      const json = await response.json();
+      const data = json?.data;
+      if (json?.code !== 0 || !data || typeof data !== "object" || data.active !== true || typeof data.today_checked_in !== "boolean") return null;
+      const streakDays = finiteNonNegative(data.streak_days);
+      return {
+        active: true,
+        todayCheckedIn: data.today_checked_in,
+        streakDays: streakDays !== null && Number.isInteger(streakDays) ? streakDays : null
+      };
+    } catch {
+      return null;
+    }
+  }
+  async claimDailyCheckin(token, uid) {
+    try {
+      const response = await this.request(`${this.environment.serverUrl}/v2/billing/meter/daily-checkin`, {
+        method: "POST",
+        headers: this.buildHeaders(token, uid),
+        body: "{}"
+      });
+      const json = await response.json();
+      const claimData = json?.credit !== void 0 || json?.streak_days !== void 0 ? json : json?.data;
+      const credit = finiteNonNegative(claimData?.credit);
+      const streakDays = finiteNonNegative(claimData?.streak_days);
+      if (response.ok && json?.code === 0 && credit !== null && streakDays !== null && Number.isInteger(streakDays)) {
+        return { success: true, credit, streakDays };
+      }
+      return { success: false, credit: null, streakDays: null, msg: "Check-in failed" };
+    } catch {
+      return { success: false, credit: null, streakDays: null, msg: "Check-in request failed or timed out" };
+    }
+  }
+  async fetchResourceSummary(token, uid) {
+    const urls = [
+      `${this.environment.serverUrl}/billing/meter/get-user-resource-summary`,
+      `${this.environment.serverUrl}/v2/billing/meter/get-user-resource-summary`
+    ];
+    for (const url of urls) {
+      try {
+        const response = await this.request(url, {
+          method: "POST",
+          headers: this.buildHeaders(token, uid),
+          body: "{}"
+        });
+        if (!response.ok) continue;
+        const json = await response.json();
+        const packages = json?.data?.Packages;
+        if (json?.code !== 0 || !Array.isArray(packages)) continue;
+        let totalCredits = 0;
+        let recentUsed = 0;
+        let cycleTotal = 0;
+        let valid = true;
+        for (const pkg of packages) {
+          if (!pkg || typeof pkg !== "object") {
+            valid = false;
+            break;
+          }
+          const remaining = resourceCapacity(pkg.CycleRemainCapacity);
+          const used = resourceCapacity(pkg.CycleUsedCapacity);
+          const total = resourceCapacity(pkg.CycleTotalCapacity);
+          if (remaining === null || used === null) {
+            valid = false;
+            break;
+          }
+          totalCredits += remaining;
+          recentUsed += used;
+          if (total === null || cycleTotal === null || !Number.isFinite(cycleTotal + total)) cycleTotal = null;
+          else cycleTotal += total;
+        }
+        if (!valid || !Number.isFinite(totalCredits) || !Number.isFinite(recentUsed)) continue;
+        const categoriesComplete = packages.every((pkg) => typeof pkg.PackageCode === "string" && (BASE_CODES.has(pkg.PackageCode) || REWARD_CODES.has(pkg.PackageCode) || OTHER_CODES.has(pkg.PackageCode)));
+        let baseCredits = categoriesComplete ? categorySummary(packages, BASE_CODES) : null;
+        let rewardCredits = categoriesComplete ? categorySummary(packages, REWARD_CODES) : null;
+        if (baseCredits || rewardCredits) {
+          const selectedCodes = new Set(packages.filter((pkg) => BASE_CODES.has(pkg.PackageCode) || REWARD_CODES.has(pkg.PackageCode)).map((pkg) => pkg.PackageCode));
+          const paidCodes = [...selectedCodes].filter((code) => PAID_PACKAGE_CODES.has(code));
+          const freeCodes = [...selectedCodes].filter((code) => FREE_PACKAGE_CODES.has(code));
+          const [paidPackages, freePackages] = await Promise.all([
+            paidCodes.length ? this.fetchResourcePackages(token, uid, paidCodes, false) : Promise.resolve([]),
+            freeCodes.length ? this.fetchResourcePackages(token, uid, freeCodes, true) : Promise.resolve([])
+          ]);
+          baseCredits = datesForCategory(baseCredits, packages, BASE_CODES, paidPackages, freePackages, true);
+          rewardCredits = datesForCategory(rewardCredits, packages, REWARD_CODES, paidPackages, freePackages, false);
+        }
+        const normalizedTotal = normalizedCapacity(totalCredits);
+        const normalizedUsed = normalizedCapacity(recentUsed);
+        if (normalizedTotal === null || normalizedUsed === null) continue;
+        return {
+          totalCredits: normalizedTotal,
+          overviewCredits: {
+            remaining: normalizedTotal,
+            total: cycleTotal,
+            used: normalizedUsed,
+            nextRefresh: null,
+            earliestExpiry: null
+          },
+          baseCredits,
+          rewardCredits,
+          monthlyGrant: null,
+          bonusRewards: null,
+          recentUsed: normalizedUsed,
+          // CycleEndTime is not a verified account-level expiry contract.
+          earliestExpiry: null
+        };
+      } catch {
+      }
+    }
+    return null;
+  }
+  async buildSummary() {
+    const connections = await this.assignedConnections();
+    const accounts = await Promise.all(connections.map(async (connection) => {
+      const providerId = connection.providerId;
+      const credentials = await this.getAccountCredentials(connection.connection);
+      const payload = credentials?.payload ?? null;
+      const label = nonEmptyString(connection.connection.label);
+      const phone = accountClaim(payload, ["phone_number", "phone", "mobile"]) ?? phoneFromLabel(label);
+      const nick = accountClaim(payload, ["nickname", "name", "preferred_username"]) ?? phone ?? label;
+      const checkin = credentials ? await this.fetchCheckinStatus(credentials.token, credentials.uid) : null;
+      const resource = credentials ? await this.fetchResourceSummary(credentials.token, credentials.uid) : null;
+      return {
+        providerId,
+        connectionId: connection.connectionId,
+        nick,
+        phone,
+        uid: credentials?.uid ?? null,
+        domain: this.environment.domain,
+        modelsCount: null,
+        sampleModel: null,
+        totalCredits: resource?.totalCredits ?? null,
+        overviewCredits: resource?.overviewCredits ?? null,
+        baseCredits: resource?.baseCredits ?? null,
+        rewardCredits: resource?.rewardCredits ?? null,
+        monthlyGrant: resource?.monthlyGrant ?? null,
+        bonusRewards: resource?.bonusRewards ?? null,
+        recentUsed: resource?.recentUsed ?? null,
+        earliestExpiry: resource?.earliestExpiry ?? null,
+        streakDays: checkin?.streakDays ?? null,
+        checkedInToday: checkin?.todayCheckedIn ?? null
+      };
+    }));
+    return {
+      accounts,
+      combinedBalanceText: formatCombinedBalance(accounts),
+      lastUpdated: Date.now(),
+      stale: false
+    };
+  }
+  async get(options) {
+    if (this.inFlightCheckin) {
+      await this.inFlightCheckin;
+      await this.inFlightGet?.catch(() => {
+      });
+      return this.get({ refresh: true });
+    }
+    const now = Date.now();
+    if (!options?.refresh && this.cachedSummary && now - this.cachedAt < 3e4) return this.cachedSummary;
+    if (this.inFlightGet) {
+      if (this.inFlightGeneration === this.cacheGeneration) return this.inFlightGet;
+      await this.inFlightGet.catch(() => {
+      });
+      return this.get({ refresh: true });
+    }
+    const generation = this.cacheGeneration;
+    this.inFlightGeneration = generation;
+    this.inFlightGet = this.buildSummary().then((summary) => {
+      if (generation === this.cacheGeneration) {
+        this.cachedSummary = summary;
+        this.cachedAt = Date.now();
+      }
+      return summary;
+    }).finally(() => {
+      this.inFlightGet = null;
+    });
+    return this.inFlightGet;
+  }
+  async checkinAll() {
+    if (this.inFlightCheckin) return this.inFlightCheckin;
+    this.cacheGeneration++;
+    this.inFlightCheckin = this.performCheckinAll().finally(() => {
+      this.cacheGeneration++;
+      this.inFlightCheckin = null;
+    });
+    return this.inFlightCheckin;
+  }
+  async performCheckinAll() {
+    const current = await this.buildSummary();
+    const connections = await this.assignedConnections();
+    const connectionMap = new Map(connections.map((connection) => [connection.connectionId, connection]));
+    const results = [];
+    let claimedCount = 0;
+    let totalAdded = 0;
+    for (const account of current.accounts) {
+      const connection = connectionMap.get(account.connectionId);
+      if (!connection || connection.providerId !== account.providerId) {
+        results.push({ providerId: account.providerId, success: false, creditAdded: 0, streakDays: account.streakDays ?? 0, message: "Connection changed; refresh and try again" });
+        continue;
+      }
+      const credentials = await this.getAccountCredentials(connection.connection);
+      if (!credentials || account.uid === null || credentials.uid !== account.uid) {
+        results.push({ providerId: account.providerId, success: false, creditAdded: 0, streakDays: account.streakDays ?? 0, message: "Account identity could not be verified" });
+        continue;
+      }
+      const status = await this.fetchCheckinStatus(credentials.token, credentials.uid);
+      if (!status) {
+        results.push({ providerId: account.providerId, success: false, creditAdded: 0, streakDays: account.streakDays ?? 0, message: "Check-in status unavailable; no claim was attempted" });
+        continue;
+      }
+      if (status.todayCheckedIn) {
+        account.checkedInToday = true;
+        if (status.streakDays !== null) account.streakDays = status.streakDays;
+        results.push({ providerId: account.providerId, success: true, creditAdded: 0, streakDays: account.streakDays ?? 0, message: "Already checked in today" });
+        continue;
+      }
+      const claim = await this.claimDailyCheckin(credentials.token, credentials.uid);
+      if (!claim.success || claim.credit === null || claim.streakDays === null) {
+        results.push({ providerId: account.providerId, success: false, creditAdded: 0, streakDays: account.streakDays ?? 0, message: claim.msg ?? "Check-in response was not validated" });
+        continue;
+      }
+      account.checkedInToday = true;
+      account.streakDays = claim.streakDays;
+      claimedCount++;
+      totalAdded += claim.credit;
+      results.push({ providerId: account.providerId, success: true, creditAdded: claim.credit, streakDays: claim.streakDays });
+    }
+    current.combinedBalanceText = formatCombinedBalance(current.accounts);
+    current.stale = claimedCount > 0;
+    this.cachedSummary = null;
+    this.cachedAt = 0;
+    return {
+      results,
+      claimedCount,
+      totalAdded,
+      accounts: current.accounts,
+      combinedBalanceText: current.combinedBalanceText
+    };
+  }
+};
+
+// src/workbuddy/auth.ts
+import { Integration } from "@opencode/plugin";
+var INTEGRATION_ID = "codebuddy";
+var METHOD_ID = "ioa";
+var PLATFORM = "VSCode";
+var AUTH_WINDOW_MS = 10 * 60 * 1e3;
+var DEFAULT_TOKEN_LIFETIME_MS = 24 * 60 * 60 * 1e3;
+function delay(milliseconds, signal) {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, milliseconds);
+    signal.addEventListener("abort", finish, { once: true });
+  });
+}
+function expiry(expiresIn, now) {
+  const seconds = typeof expiresIn === "number" ? expiresIn : Number(expiresIn);
+  const lifetime = Number.isFinite(seconds) && seconds > 0 ? seconds * 1e3 : DEFAULT_TOKEN_LIFETIME_MS;
+  return Math.floor(now() + lifetime);
+}
+function requireHttpsOrigin(serverUrl) {
+  const url = new URL(serverUrl);
+  if (url.protocol !== "https:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+    throw new Error("WorkBuddy auth serverUrl must be an HTTPS origin");
+  }
+  return url.origin;
+}
+async function responseJson(response) {
+  if (!response.ok) throw new Error(`WorkBuddy authentication request failed (HTTP ${response.status})`);
+  try {
+    return await response.json();
+  } catch {
+    throw new Error("WorkBuddy authentication returned an invalid response");
+  }
+}
+function createWorkBuddyOAuthRegistration(environment = {
+  serverUrl: "https://copilot.tencent.com",
+  domain: "www.codebuddy.cn"
+}, dependencies = {}) {
+  const serverUrl = requireHttpsOrigin(environment.serverUrl);
+  const request = dependencies.fetch ?? globalThis.fetch.bind(globalThis);
+  const now = dependencies.now ?? Date.now;
+  const wait = dependencies.wait ?? delay;
+  const authWindowMs = dependencies.authWindowMs ?? AUTH_WINDOW_MS;
+  const pollIntervalMs = dependencies.pollIntervalMs ?? 3e3;
+  return {
+    integrationID: INTEGRATION_ID,
+    method: {
+      id: METHOD_ID,
+      type: "oauth",
+      label: "WorkBuddy IOA (browser sign-in)"
+    },
+    label(credential) {
+      let payload = {};
+      try {
+        payload = JSON.parse(Buffer.from(credential.access.split(".")[1], "base64url").toString("utf8")) ?? {};
+      } catch {
+      }
+      const phone = payload.phone_number || payload.phone || payload.mobile;
+      const nick = payload.nickname || payload.name || payload.preferred_username;
+      const accountName = nick && phone ? `${nick} \xB7 ${phone}` : nick || phone;
+      return accountName ? `WorkBuddy (${accountName})` : "WorkBuddy";
+    },
+    async authorize() {
+      const expiresAt = now() + authWindowMs;
+      const signal = AbortSignal.timeout(authWindowMs);
+      const params = new URLSearchParams({ platform: PLATFORM, ioa: "1" });
+      const stateResponse = await request(`${serverUrl}/v2/plugin/auth/state?${params}`, {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          "X-No-Authorization": "true",
+          "X-No-User-Id": "true",
+          "X-No-Enterprise-Id": "true",
+          "X-No-Department-Info": "true"
+        },
+        signal
+      });
+      const stateBody = await responseJson(stateResponse);
+      const state = stateBody?.code === 0 && typeof stateBody.data?.state === "string" ? stateBody.data.state : "";
+      if (!state || state.length > 2048) throw new Error("WorkBuddy did not return a valid authorization state");
+      const fallbackUrl = new URL("/login", serverUrl);
+      fallbackUrl.search = new URLSearchParams({ platform: PLATFORM, state, ioa: "1" }).toString();
+      const loginUrl = typeof stateBody.data.authUrl === "string" && stateBody.data.authUrl ? stateBody.data.authUrl : fallbackUrl.href;
+      let parsedLoginUrl;
+      try {
+        parsedLoginUrl = new URL(loginUrl);
+      } catch {
+        throw new Error("WorkBuddy returned an invalid authorization URL");
+      }
+      if (parsedLoginUrl.protocol !== "https:") throw new Error("WorkBuddy authorization URL must use HTTPS");
+      return {
+        url: loginUrl,
+        instructions: "Complete WorkBuddy sign-in in your browser.",
+        expiresAt,
+        mode: "auto",
+        callback: (async () => {
+          while (now() < expiresAt && !signal.aborted) {
+            await wait(pollIntervalMs, signal);
+            if (signal.aborted || now() >= expiresAt) break;
+            try {
+              const tokenUrl = new URL("/v2/plugin/auth/token", serverUrl);
+              tokenUrl.searchParams.set("state", state);
+              const tokenResponse = await request(tokenUrl.href, {
+                method: "GET",
+                headers: {
+                  Accept: "application/json",
+                  "X-No-Authorization": "true",
+                  "X-No-User-Id": "true",
+                  "X-No-Enterprise-Id": "true",
+                  "X-No-Department-Info": "true"
+                },
+                signal
+              });
+              if (!tokenResponse.ok) continue;
+              const tokenBody = await tokenResponse.json();
+              const tokenData = tokenBody?.code === 0 ? tokenBody.data : void 0;
+              if (typeof tokenData?.accessToken !== "string" || !tokenData.accessToken) continue;
+              return {
+                type: "oauth",
+                methodID: Integration.MethodID.make(METHOD_ID),
+                access: tokenData.accessToken,
+                refresh: typeof tokenData.refreshToken === "string" ? tokenData.refreshToken : "",
+                expires: expiry(tokenData.expiresIn, now)
+              };
+            } catch {
+              if (signal.aborted) break;
+            }
+          }
+          throw new Error("WorkBuddy browser authorization timed out or failed");
+        })()
+      };
+    },
+    async refresh(credential) {
+      if (!credential.refresh) throw new Error("WorkBuddy refresh credential is missing");
+      const response = await request(`${serverUrl}/v2/plugin/auth/token/refresh`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          Authorization: `Bearer ${credential.refresh}`
+        },
+        signal: AbortSignal.timeout(15e3)
+      });
+      const body = await responseJson(response);
+      const tokenData = body?.code === 0 ? body.data : void 0;
+      if (typeof tokenData?.accessToken !== "string" || !tokenData.accessToken) {
+        throw new Error("WorkBuddy token refresh failed; sign in again");
+      }
+      return {
+        type: "oauth",
+        methodID: credential.methodID,
+        access: tokenData.accessToken,
+        refresh: typeof tokenData.refreshToken === "string" && tokenData.refreshToken ? tokenData.refreshToken : credential.refresh,
+        expires: expiry(tokenData.expiresIn, now)
+      };
+    }
+  };
+}
+async function setupWorkBuddyAuth(ctx, environment = {
+  serverUrl: "https://copilot.tencent.com",
+  domain: "www.codebuddy.cn"
+}) {
+  try {
+    const plugins = await ctx.plugin.list();
+    if (plugins?.data?.some((plugin) => plugin?.id === "codebuddy-auth")) return async () => {
+    };
+  } catch {
+  }
+  const auth = createWorkBuddyOAuthRegistration(environment);
+  const registration = await ctx.integration.transform((editor) => {
+    editor.update(INTEGRATION_ID, (current) => {
+      current.name = "WorkBuddy";
+    });
+    const existing = editor.method.list(INTEGRATION_ID);
+    if (existing.some((method) => method?.id === METHOD_ID && method?.type === "oauth")) return;
+    editor.method.update(auth);
+  });
+  return () => registration.dispose();
+}
+
+// src/workbuddy/provider.ts
+import { Model as Model2, Provider } from "@opencode/plugin";
+var DEFAULT_MODEL = {
+  id: "auto",
+  name: "Auto",
+  maxInputTokens: 168e3,
+  maxOutputTokens: 32e3,
+  supportsToolCall: true,
+  supportsImages: true,
+  supportsReasoning: true,
+  onlyReasoning: true,
+  reasoning: { effort: "high", summary: "auto" }
+};
+var CONFIG = {
+  serverUrl: "https://copilot.tencent.com",
+  chatCompletionsPath: "/v2/chat/completions",
+  platform: "VSCode",
+  appVersion: "4.9.29177644",
+  ideName: "VSCode",
+  ideType: "VSCode",
+  ideVersion: "1.119.0",
+  domain: "www.codebuddy.cn",
+  product: "SaaS",
+  agentIntent: "craft",
+  envId: "production"
+};
+function formatCredits2(credits) {
+  if (!credits) return void 0;
+  if (credits === "x0.00" || credits === "x0" || credits === "0.00") return "Free";
+  return String(credits);
+}
+function generateTraceId() {
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+function buildAuthHeaders(accessToken, modelId, domain) {
+  let payload = {};
+  try {
+    payload = JSON.parse(Buffer.from(accessToken.split(".")[1], "base64url").toString("utf8")) ?? {};
+  } catch {
+  }
+  const userId = payload.uid || payload.user_id || payload.userId || payload.sub || "";
+  const enterpriseId = payload.enterprise_id || payload.enterpriseId || "";
+  const tenantId = payload.tenant_id || payload.tenantId || enterpriseId;
+  const conversationId = generateTraceId();
+  const messageId = generateTraceId();
+  const traceId = generateTraceId();
+  const spanId = generateTraceId().slice(0, 16);
+  const parentSpanId = generateTraceId().slice(0, 16);
+  const headers = {
+    Accept: "application/json, text/plain, */*",
+    "Content-Type": "application/json",
+    "X-Requested-With": "XMLHttpRequest",
+    Authorization: `Bearer ${accessToken}`,
+    "X-Request-ID": messageId,
+    "X-Conversation-ID": conversationId,
+    "X-Conversation-Request-ID": messageId,
+    "X-Conversation-Message-ID": messageId,
+    "X-Agent-Intent": CONFIG.agentIntent,
+    "X-IDE-Type": CONFIG.ideType,
+    "X-IDE-Name": CONFIG.ideName,
+    "X-IDE-Version": CONFIG.ideVersion,
+    "X-Product-Version": CONFIG.appVersion,
+    "X-Request-Trace-Id": traceId,
+    "X-Env-ID": CONFIG.envId,
+    "X-Domain": domain,
+    "X-Product": CONFIG.product,
+    "User-Agent": `${CONFIG.ideName}/${CONFIG.ideVersion} CodeBuddy/${CONFIG.appVersion}`,
+    b3: `${traceId}-${spanId}-1-${parentSpanId}`,
+    "X-B3-TraceId": traceId,
+    "X-B3-ParentSpanId": parentSpanId,
+    "X-B3-SpanId": spanId,
+    "X-B3-Sampled": "1"
+  };
+  if (tenantId) headers["X-Tenant-Id"] = tenantId;
+  if (enterpriseId) headers["X-Enterprise-Id"] = enterpriseId;
+  if (userId) headers["X-User-Id"] = userId;
+  if (modelId) headers["X-Model-ID"] = modelId;
+  return headers;
+}
+function normalizeSseLine(line) {
+  const carriageReturn = line.endsWith("\r") ? "\r" : "";
+  const content = carriageReturn ? line.slice(0, -1) : line;
+  const match = /^(\s*data:\s*)(.+)$/.exec(content);
+  if (!match || match[2] === "[DONE]") return line;
+  try {
+    const data = JSON.parse(match[2]);
+    if (!Array.isArray(data.choices)) return line;
+    let changed = false;
+    for (const choice of data.choices) {
+      if (!choice || typeof choice !== "object") continue;
+      const delta = choice.delta;
+      if (!delta || typeof delta !== "object" || Array.isArray(delta)) continue;
+      const record2 = delta;
+      if (Array.isArray(record2.tool_calls) && record2.tool_calls.length === 0) {
+        delete record2.tool_calls;
+        changed = true;
+      }
+    }
+    if (!changed) return line;
+    return `${match[1]}${JSON.stringify(data)}${carriageReturn}`;
+  } catch {
+    return line;
+  }
+}
+function normalizeSseResponse(response) {
+  if (!response.body || !response.headers.get("content-type")?.includes("text/event-stream")) {
+    return response;
+  }
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  let buffer = "";
+  const body = response.body.pipeThrough(
+    new TransformStream({
+      transform(chunk, controller) {
+        buffer += decoder.decode(chunk, { stream: true });
+        let newline = buffer.indexOf("\n");
+        while (newline !== -1) {
+          const line = buffer.slice(0, newline);
+          buffer = buffer.slice(newline + 1);
+          controller.enqueue(encoder.encode(`${normalizeSseLine(line)}
+`));
+          newline = buffer.indexOf("\n");
+        }
+      },
+      flush(controller) {
+        buffer += decoder.decode();
+        if (buffer) controller.enqueue(encoder.encode(normalizeSseLine(buffer)));
+      }
+    })
+  );
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  return new Response(body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers
+  });
+}
+function toV2Model(m, providerIdStr) {
+  const info = Model2.Info.default(Provider.ID.make(providerIdStr), Model2.ID.make(m.id));
+  const creditLabel = formatCredits2(m.credits);
+  info.name = creditLabel ? `${m.name} (${creditLabel})` : m.name;
+  info.limit = {
+    context: m.maxInputTokens ?? 168e3,
+    output: m.maxOutputTokens ?? 32e3
+  };
+  info.capabilities = {
+    tools: m.supportsToolCall !== false,
+    input: m.supportsImages ? ["text", "image"] : ["text"],
+    output: ["text"]
+  };
+  const settings = {};
+  const effort = m.reasoning?.effort ?? m.reasoning?.defaultEffort;
+  if (effort) settings.reasoningEffort = effort;
+  if (m.reasoning?.summary) info.body = { reasoning_summary: m.reasoning.summary };
+  const supportedEfforts = Array.from(
+    new Set((m.reasoning?.supportedEfforts ?? []).map((v) => v.trim()).filter((v) => v.length > 0 && v !== "none"))
+  );
+  const variantEfforts = [...m.reasoning?.canDisableThinking ? ["none"] : [], ...supportedEfforts];
+  info.variants = variantEfforts.map((v) => ({
+    id: Model2.VariantID.make(v),
+    settings: { reasoningEffort: v }
+  }));
+  const supportsReasoning = m.supportsReasoning || m.onlyReasoning || (m.reasoning?.supportedEfforts?.length ?? 0) > 0;
+  info.compatibility = {
+    ...supportsReasoning ? { reasoningField: "reasoning_content" } : {},
+    ...m.onlyReasoning ? { requireReasoning: true } : {},
+    supportsPromptCacheKey: true
+  };
+  const badgeLabel = m.badge?.label?.trim();
+  const hoverTextZh = m.hover?.textZh?.trim();
+  const descriptionZh = m.descriptionZh?.trim();
+  if (badgeLabel || hoverTextZh || descriptionZh) {
+    const tui = { name: info.name };
+    if (descriptionZh) tui.descriptionZh = descriptionZh;
+    if (badgeLabel) tui.badge = { label: badgeLabel, ...m.badge?.color ? { color: m.badge.color } : {} };
+    if (hoverTextZh) tui.hover = { textZh: hoverTextZh };
+    settings.tui = tui;
+  }
+  if (Object.keys(settings).length > 0) info.settings = settings;
+  return info;
+}
+function toV2Models(models, providerId) {
+  const converted = models.map((model) => toV2Model(model, providerId));
+  const idsByName = /* @__PURE__ */ new Map();
+  for (const model of converted) {
+    const ids = idsByName.get(model.name) ?? /* @__PURE__ */ new Set();
+    ids.add(model.id);
+    idsByName.set(model.name, ids);
+  }
+  for (const model of converted) {
+    if ((idsByName.get(model.name)?.size ?? 0) < 2) continue;
+    model.name = `${model.name} [${model.id}]`;
+    if (model.settings?.tui) model.settings.tui.name = model.name;
+  }
+  return converted;
+}
+async function fetchRemoteModels(accessToken, environment, signal) {
+  const headers = {
+    Accept: "application/json, text/plain, */*",
+    "Content-Type": "application/json",
+    "X-Requested-With": "XMLHttpRequest",
+    Authorization: `Bearer ${accessToken}`,
+    "X-Agent-Intent": CONFIG.agentIntent,
+    "X-IDE-Type": CONFIG.ideType,
+    "X-IDE-Name": CONFIG.ideName,
+    "X-IDE-Version": CONFIG.ideVersion,
+    "X-Product-Version": CONFIG.appVersion,
+    "X-Env-ID": CONFIG.envId,
+    "X-Domain": environment.domain,
+    "X-Product": CONFIG.product,
+    "User-Agent": `${CONFIG.ideName}/${CONFIG.ideVersion} CodeBuddy/${CONFIG.appVersion}`
+  };
+  try {
+    const resp = await fetch(`${environment.serverUrl}/v3/config`, { headers, signal });
+    if (!resp.ok) return [];
+    const body = await resp.json();
+    if (body.code !== 0 || !body.data) return [];
+    const allModels = body.data.models || [];
+    const modelMap = new Map(allModels.map((m) => [m.id, m]));
+    const craftAgent = (body.data.agents || []).find((a) => a.name === CONFIG.agentIntent);
+    const craftIds = craftAgent?.models || [];
+    if (craftIds.length === 0) return [DEFAULT_MODEL];
+    return craftIds.map((id) => modelMap.get(id)).filter((m) => !!m && m.supportsToolCall !== false);
+  } catch {
+    return [];
+  }
+}
+function formatProviderDisplayName(snap) {
+  const rawLabel = typeof snap.connection?.label === "string" ? snap.connection.label.trim() : "";
+  if (rawLabel) {
+    const match = rawLabel.match(/\((.*?)\)/);
+    if (match && match[1]) {
+      return `WorkBuddy (${match[1]})`;
+    }
+    if (rawLabel.toLowerCase().startsWith("workbuddy-") || rawLabel.toLowerCase().startsWith("workbuddy")) {
+      const clean = rawLabel.replace(/^workbuddy[-_\s]*/i, "").trim();
+      return clean ? `WorkBuddy (${clean})` : "WorkBuddy";
+    }
+    if (!rawLabel.toLowerCase().startsWith("codebuddy")) {
+      return `WorkBuddy (${rawLabel})`;
+    }
+  }
+  return `WorkBuddy (${snap.providerId})`;
+}
+async function setupWorkBuddyProviders(ctx, environment = {
+  serverUrl: "https://copilot.tencent.com",
+  domain: "www.codebuddy.cn"
+}) {
+  const registrations = [];
+  const hooks = /* @__PURE__ */ new Map();
+  let published = /* @__PURE__ */ new Set();
+  const previouslyPublished = /* @__PURE__ */ new Set();
+  const eventController = new AbortController();
+  const server = new URL(environment.serverUrl);
+  if (server.protocol !== "https:" || server.username || server.password || server.pathname !== "/" || server.search || server.hash) {
+    throw new Error("WorkBuddy serverUrl must be an HTTPS origin");
+  }
+  const target = new URL(CONFIG.chatCompletionsPath, server).href;
+  function tokenOf(cred) {
+    const token = cred?.type === "oauth" ? cred.access : cred?.type === "key" ? cred.key : void 0;
+    return typeof token === "string" ? token : "";
+  }
+  let snapshots = /* @__PURE__ */ new Map();
+  let revision = 0;
+  let publishedRevision = -1;
+  let attemptedRevision = 0;
+  let stopped = false;
+  let refreshTask;
+  async function getConnections() {
+    const result = await ctx.integration.list();
+    if (!Array.isArray(result?.data)) throw new Error("Unable to enumerate WorkBuddy integrations");
+    const found = /* @__PURE__ */ new Map();
+    for (const id of ["codebuddy", "workbuddy"]) {
+      const integration = result.data.find((item) => item?.id === id);
+      if (!integration) continue;
+      if (!Array.isArray(integration.connections)) throw new Error("Invalid integration connections");
+      for (const connection of integration.connections) {
+        const key = workBuddyConnectionKey(integration.id, connection);
+        if (key) found.set(key, { key, integrationID: id, connection });
+      }
+    }
+    return [...found.values()];
+  }
+  function isTarget(request) {
+    const url = new URL(request.url);
+    return url.origin === server.origin && url.pathname === CONFIG.chatCompletionsPath && !url.search && !url.hash;
+  }
+  async function ensureHooks(id) {
+    if (hooks.has(id)) return;
+    const owned = [];
+    try {
+      owned.push(await ctx.session.hook("http.request", async (event) => {
+        if (event.model?.providerID !== id) return;
+        if (!published.has(id)) {
+          if (!snapshots.has(id) && previouslyPublished.has(id) && isTarget(event.request)) {
+            throw new Error("WorkBuddy account is no longer available");
+          }
+          return;
+        }
+        if (!isTarget(event.request) || event.request.method !== "POST") throw new Error("Unexpected WorkBuddy request destination");
+        const snap = snapshots.get(id);
+        if (!snap || stopped) throw new Error("WorkBuddy account is no longer available");
+        if (publishedRevision !== revision) throw new Error("WorkBuddy inventory is being refreshed; retry the request");
+        const atStart = revision;
+        let parsed;
+        try {
+          parsed = await event.request.clone().json();
+        } catch {
+          throw new Error("Invalid WorkBuddy request body");
+        }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || typeof parsed.model !== "string" || !parsed.model) {
+          throw new Error("Invalid WorkBuddy request body");
+        }
+        const cred = await ctx.integration.connection.resolve(snap.connection);
+        const [storedId] = await readWorkBuddyProviderIds(ctx.storage, [snap]);
+        if (stopped || revision !== atStart || snapshots.get(id) !== snap) throw new Error("WorkBuddy account changed; retry the request");
+        if (storedId !== id) throw new Error("WorkBuddy identity mapping changed; retry after refresh");
+        const token = tokenOf(cred);
+        if (!token) throw new Error("Missing WorkBuddy access token, please sign in via /connect");
+        if (parsed.model.startsWith(`${id}/`)) parsed.model = parsed.model.slice(id.length + 1);
+        parsed.stream = parsed.stream ?? true;
+        const headers = new Headers(event.request.headers);
+        headers.delete("content-length");
+        for (const [key, value] of Object.entries(buildAuthHeaders(token, parsed.model, environment.domain))) headers.set(key, value);
+        event.request = new Request(event.request, { headers, body: JSON.stringify(parsed), signal: event.request.signal });
+      }, { providerID: id }));
+      owned.push(await ctx.session.hook("http.response", (event) => {
+        if (event.model?.providerID !== id || !published.has(id) || !isTarget(event.request)) return;
+        event.response = normalizeSseResponse(event.response);
+      }, { providerID: id }));
+      hooks.set(id, owned);
+    } catch (error) {
+      await Promise.all(owned.map((r) => r.dispose()));
+      throw error;
+    }
+  }
+  async function refresh() {
+    while (!stopped) {
+      const current = revision;
+      attemptedRevision = current;
+      const connections = await getConnections();
+      const ids = await assignWorkBuddyProviderIds(ctx.storage, connections);
+      const accounts = await Promise.all(connections.map(async ({ key, connection, integrationID }, index) => {
+        const id = ids[index];
+        let token = "";
+        try {
+          token = tokenOf(await ctx.integration.connection.resolve(connection));
+        } catch {
+        }
+        const remote = token ? await fetchRemoteModels(token, environment, AbortSignal.any([eventController.signal, AbortSignal.timeout(6e3)])) : [];
+        return { providerId: id, key, integrationID, connection, models: toV2Models(remote.length ? remote : [DEFAULT_MODEL], id) };
+      }));
+      if (stopped) return;
+      if (current !== revision) continue;
+      for (const account of accounts) await ensureHooks(account.providerId);
+      if (stopped) return;
+      if (current !== revision) continue;
+      snapshots = new Map(accounts.map((account) => [account.providerId, account]));
+      await ctx.provider.reload();
+      publishedRevision = current;
+      if (stopped) return;
+      for (const [id, owned] of hooks) {
+        if (snapshots.has(id)) continue;
+        hooks.delete(id);
+        await Promise.all(owned.map((r) => r.dispose()));
+      }
+      if (current === revision) return;
+    }
+  }
+  function startRefresh() {
+    if (!refreshTask) {
+      refreshTask = refresh().finally(() => {
+        refreshTask = void 0;
+        if (!stopped && revision > attemptedRevision) void startRefresh().catch(() => {
+        });
+      });
+    }
+    return refreshTask;
+  }
+  function scheduleRefresh() {
+    revision++;
+    return startRefresh();
+  }
+  registrations.push(await ctx.provider.transform((editor) => {
+    const nextPublished = /* @__PURE__ */ new Set();
+    for (const snap of snapshots.values()) {
+      if (editor.get(snap.providerId)) continue;
+      editor.add({
+        info: {
+          ...Provider.Info.empty(Provider.ID.make(snap.providerId)),
+          name: formatProviderDisplayName(snap),
+          activation: "enabled",
+          package: "@opencode/ai/providers/openai-compatible",
+          settings: { baseURL: `${server.origin}/v2` }
+        },
+        models: snap.models
+      });
+      nextPublished.add(snap.providerId);
+      previouslyPublished.add(snap.providerId);
+    }
+    published = nextPublished;
+  }));
+  const eventTask = (async () => {
+    try {
+      for await (const event of ctx.event.subscribe({ signal: eventController.signal })) {
+        if (event.type === "integration.updated" || event.type === "credential.switched" || event.type === "credential.updated") {
+          void scheduleRefresh().catch(() => {
+          });
+        }
+      }
+    } catch {
+    }
+  })();
+  await scheduleRefresh().catch(() => {
+  });
+  return async () => {
+    stopped = true;
+    revision++;
+    eventController.abort();
+    await eventTask.catch(() => {
+    });
+    await refreshTask?.catch(() => {
+    });
+    await Promise.all([...hooks.values()].flat().map((r) => r.dispose()));
+    await Promise.all(registrations.reverse().map((r) => r.dispose()));
+  };
+}
+
 // src/index.ts
 var index_default = Plugin2.define({
   id: github_copilot_fusion_default.id,
@@ -1169,7 +2529,21 @@ var index_default = Plugin2.define({
     await ctx.rpc.register(UsageRpc, {
       get: async (input) => usage.get(input)
     });
-    return github_copilot_fusion_default.setup(ctx);
+    const teardownAuth = await setupWorkBuddyAuth(ctx);
+    const teardownProviders = await setupWorkBuddyProviders(ctx);
+    const workbuddy = new WorkBuddyService(ctx);
+    await ctx.rpc.register(WorkBuddyRpc, {
+      get: async (input) => workbuddy.get(input),
+      checkinAll: async () => workbuddy.checkinAll()
+    });
+    const fusionTeardown = await github_copilot_fusion_default.setup(ctx);
+    return async () => {
+      await teardownProviders?.();
+      await teardownAuth?.();
+      if (typeof fusionTeardown === "function") {
+        await fusionTeardown();
+      }
+    };
   }
 });
 export {
