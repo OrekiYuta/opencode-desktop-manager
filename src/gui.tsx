@@ -300,16 +300,15 @@ const definition = Plugin.define({
           ? [
               {
                 id: "diagnostics-tab",
-                title: "请求记录与诊断",
+                title: "Request diagnostics",
                 icon: "window-analytics",
               },
             ]
           : [],
       render: (props) => (
         <DiagnosticsPanel
-          client={ctx.client}
-          sessionID={props.session.id}
-          signal={ctx.signal}
+          client={() => ctx.client}
+          sessionID={() => props.session.id}
         />
       ),
     }
@@ -1215,15 +1214,15 @@ const definition = Plugin.define({
 
     ctx.add(Command, () => ({
       id: "open-request-diagnostics",
-      title: "查看当前会话请求诊断与时间线",
-      group: "请求诊断",
+      title: "Open request diagnostics for this session",
+      group: "Request diagnostics",
       run: () => openDiagnostics(),
     }))
 
     ctx.add(MenuItem, {
       menu: "session.panel",
       id: "request-diagnostics",
-      title: "请求记录",
+      title: "Request diagnostics",
       icon: "window-analytics",
       run: () => openDiagnostics(),
     })
@@ -1237,7 +1236,7 @@ const definition = Plugin.define({
           icon="window-analytics"
           onClick={() => openDiagnostics(input.session)}
         >
-          {input.compact ? "记录" : "请求记录"}
+          {input.compact ? "Log" : "Requests"}
         </ctx.ui.Button>
       ),
     })

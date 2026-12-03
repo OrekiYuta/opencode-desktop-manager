@@ -333,3 +333,15 @@
   padding: 24px 0;
   text-align: center;
 }
+
+.req-diag-error {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 1px solid #f0d9d8;
+  background: #fdf5f5;
+  border-radius: 6px;
+  color: #b54542;
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

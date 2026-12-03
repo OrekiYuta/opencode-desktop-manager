@@ -3,9 +3,8 @@ import { DiagnosticsRpc } from "./rpc.js"
 import type { RequestDiagnosticsRecord, DiagnosticsSummaryResult } from "./types.js"
 
 export interface DiagnosticsPanelProps {
-  client: any
-  sessionID: string
-  signal: AbortSignal
+  client: () => any
+  sessionID: () => string
 }
 
 export function DiagnosticsPanel(props: DiagnosticsPanelProps) {
@@ -18,31 +17,40 @@ export function DiagnosticsPanel(props: DiagnosticsPanelProps) {
   const [filter, setFilter] = createSignal<"all" | "fail" | "success">("all")
   const [selectedRecord, setSelectedRecord] = createSignal<RequestDiagnosticsRecord | null>(null)
   const [loading, setLoading] = createSignal(false)
+  const [error, setError] = createSignal<string | undefined>()
+
+  const controller = new AbortController()
 
   async function loadData() {
-    if (!props.sessionID || props.signal.aborted) return
+    const sessionID = props.sessionID()
+    if (!sessionID || controller.signal.aborted) return
     try {
       setLoading(true)
-      const res = (await props.client.rpc(DiagnosticsRpc).listBySession(
-        { sessionID: props.sessionID },
-        { signal: props.signal },
+      const res = (await props.client().rpc(DiagnosticsRpc).listBySession(
+        { sessionID },
+        { signal: controller.signal },
       )) as DiagnosticsSummaryResult
       if (res) {
         setSummary(res)
+        setError(undefined)
       }
-    } catch {
-      // Ignore background fetch error
+    } catch (e) {
+      // Keep the previous snapshot; surface why the refresh failed.
+      if (!controller.signal.aborted) {
+        setError(e instanceof Error ? e.message : String(e))
+      }
     } finally {
       setLoading(false)
     }
   }
 
   async function clearData() {
-    if (!props.sessionID || props.signal.aborted) return
+    const sessionID = props.sessionID()
+    if (!sessionID || controller.signal.aborted) return
     try {
-      await props.client.rpc(DiagnosticsRpc).clearBySession(
-        { sessionID: props.sessionID },
-        { signal: props.signal },
+      await props.client().rpc(DiagnosticsRpc).clearBySession(
+        { sessionID },
+        { signal: controller.signal },
       )
       setSummary({
         records: [],
@@ -51,7 +59,9 @@ export function DiagnosticsPanel(props: DiagnosticsPanelProps) {
         totalCount: 0,
       })
       setSelectedRecord(null)
-    } catch {}
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
   }
 
   onMount(() => {
@@ -59,7 +69,10 @@ export function DiagnosticsPanel(props: DiagnosticsPanelProps) {
     const interval = setInterval(() => {
       void loadData()
     }, 3000)
-    onCleanup(() => clearInterval(interval))
+    onCleanup(() => {
+      clearInterval(interval)
+      controller.abort()
+    })
   })
 
   const visibleRecords = () => {
@@ -76,15 +89,21 @@ export function DiagnosticsPanel(props: DiagnosticsPanelProps) {
   }
 
   function formatDuration(ms?: number) {
-    if (ms === undefined || ms === null) return "未知"
+    if (ms === undefined || ms === null) return "Unknown"
     if (ms < 1000) return `${ms} ms`
     return `${(ms / 1000).toFixed(1)} s`
   }
 
   function formatSize(bytes?: number) {
-    if (bytes === undefined || bytes === null) return "未获取到"
+    if (bytes === undefined || bytes === null) return "Unavailable"
     if (bytes < 1024) return `${bytes} B`
     return `${(bytes / 1024).toFixed(1)} KB`
+  }
+
+  function statusLabel(status: RequestDiagnosticsRecord["status"]) {
+    if (status === "fail") return "FAIL"
+    if (status === "success") return "SUCCESS"
+    return "PENDING"
   }
 
   return (
@@ -96,8 +115,8 @@ export function DiagnosticsPanel(props: DiagnosticsPanelProps) {
             <div>
               <div class="req-diag-head">
                 <div>
-                  <h2 class="req-diag-title">请求时间线</h2>
-                  <p class="req-diag-subtitle">当前会话的模型请求与诊断记录</p>
+                  <h2 class="req-diag-title">Request timeline</h2>
+                  <p class="req-diag-subtitle">Model requests and diagnostics for this session</p>
                 </div>
                 <div class="req-diag-actions">
                   <button
@@ -105,28 +124,31 @@ export function DiagnosticsPanel(props: DiagnosticsPanelProps) {
                     onClick={() => void loadData()}
                     disabled={loading()}
                   >
-                    刷新
+                    Refresh
                   </button>
                   <button
                     class="req-diag-action-btn"
                     onClick={() => void clearData()}
                   >
-                    清空
+                    Clear
                   </button>
                 </div>
               </div>
+              <Show when={error()}>
+                <div class="req-diag-error">Could not load diagnostics: {error()}</div>
+              </Show>
 
               <div class="req-diag-summary">
                 <div class="req-diag-summary-item">
-                  <span class="req-diag-summary-label">全部请求</span>
+                  <span class="req-diag-summary-label">Total</span>
                   <span class="req-diag-summary-val">{summary().totalCount}</span>
                 </div>
                 <div class="req-diag-summary-item">
-                  <span class="req-diag-summary-label">成功</span>
+                  <span class="req-diag-summary-label">Succeeded</span>
                   <span class="req-diag-summary-val">{summary().successCount}</span>
                 </div>
                 <div class="req-diag-summary-item">
-                  <span class="req-diag-summary-label">失败</span>
+                  <span class="req-diag-summary-label">Failed</span>
                   <span class="req-diag-summary-val failed">{summary().failedCount}</span>
                 </div>
               </div>
@@ -136,25 +158,25 @@ export function DiagnosticsPanel(props: DiagnosticsPanelProps) {
                   class={`req-diag-filter-btn ${filter() === "all" ? "active" : ""}`}
                   onClick={() => setFilter("all")}
                 >
-                  全部
+                  All
                 </button>
                 <button
                   class={`req-diag-filter-btn ${filter() === "fail" ? "active" : ""}`}
                   onClick={() => setFilter("fail")}
                 >
-                  失败
+                  Failed
                 </button>
                 <button
                   class={`req-diag-filter-btn ${filter() === "success" ? "active" : ""}`}
                   onClick={() => setFilter("success")}
                 >
-                  成功
+                  Succeeded
                 </button>
               </div>
 
               <Show
                 when={visibleRecords().length > 0}
-                fallback={<div class="req-diag-empty">暂无相关请求记录</div>}
+                fallback={<div class="req-diag-empty">No matching requests yet.</div>}
               >
                 <ol class="req-diag-timeline">
                   <For each={visibleRecords()}>
@@ -167,11 +189,7 @@ export function DiagnosticsPanel(props: DiagnosticsPanelProps) {
                         >
                           <div class="req-diag-item-top">
                             <span class={`req-diag-status-pill ${record.status}`}>
-                              {record.status === "fail"
-                                ? "FAIL · 失败"
-                                : record.status === "success"
-                                ? "SUCCESS · 成功"
-                                : "PENDING · 处理中"}
+                              {statusLabel(record.status)}
                             </span>
                             <span class="req-diag-time">{formatTime(record.startTime)}</span>
                           </div>
@@ -197,57 +215,55 @@ export function DiagnosticsPanel(props: DiagnosticsPanelProps) {
           {(r) => (
             <div>
               <button class="req-diag-back-btn" onClick={() => setSelectedRecord(null)}>
-                ← 返回时间线
+                ← Back to timeline
               </button>
 
               <div class="req-diag-detail-head">
                 <span class={`req-diag-status-badge ${r().status}`}>
-                  {r().status === "fail" ? "FAIL · 失败" : r().status === "success" ? "SUCCESS · 成功" : "PENDING"}
+                  {statusLabel(r().status)}
                 </span>
                 <span class="req-diag-time">{formatTime(r().startTime)}</span>
               </div>
 
               <h2 class="req-diag-detail-title">
-                {r().status === "fail"
-                  ? r().error?.type || "请求失败"
-                  : "请求已完成"}
+                {r().status === "fail" ? r().error?.type || "Request failed" : "Request completed"}
               </h2>
               <div class="req-diag-detail-sub">
                 {r().model.provider} / {r().model.id}
               </div>
 
               <div class="req-diag-section">
-                <h3 class="req-diag-section-title">请求信息</h3>
+                <h3 class="req-diag-section-title">Request</h3>
                 <dl class="req-diag-kv-list">
-                  <dt class="req-diag-kv-label">模型</dt>
+                  <dt class="req-diag-kv-label">Model</dt>
                   <dd class="req-diag-kv-val">{r().model.id}</dd>
-                  <dt class="req-diag-kv-label">服务商</dt>
+                  <dt class="req-diag-kv-label">Provider</dt>
                   <dd class="req-diag-kv-val">{r().model.provider}</dd>
-                  <dt class="req-diag-kv-label">请求类型</dt>
+                  <dt class="req-diag-kv-label">Kind</dt>
                   <dd class="req-diag-kv-val">{r().kind}</dd>
-                  <dt class="req-diag-kv-label">耗时</dt>
+                  <dt class="req-diag-kv-label">Duration</dt>
                   <dd class="req-diag-kv-val">{formatDuration(r().durationMs)}</dd>
-                  <dt class="req-diag-kv-label">HTTP 状态</dt>
+                  <dt class="req-diag-kv-label">HTTP status</dt>
                   <dd class="req-diag-kv-val req-diag-mono">
                     {r().http?.status !== undefined
                       ? `${r().http?.status} ${r().http?.statusText || ""}`.trim()
-                      : "未获取到"}
+                      : "Unavailable"}
                   </dd>
-                  <dt class="req-diag-kv-label">请求大小</dt>
+                  <dt class="req-diag-kv-label">Request size</dt>
                   <dd class="req-diag-kv-val">{formatSize(r().http?.requestSize)}</dd>
-                  <dt class="req-diag-kv-label">尝试轮次</dt>
-                  <dd class="req-diag-kv-val">第 {r().attempt} 次尝试</dd>
+                  <dt class="req-diag-kv-label">Attempt</dt>
+                  <dd class="req-diag-kv-val">Attempt {r().attempt}</dd>
                 </dl>
               </div>
 
               <Show when={r().error}>
                 <div class="req-diag-section">
-                  <h3 class="req-diag-section-title">错误原因与详情</h3>
+                  <h3 class="req-diag-section-title">Error details</h3>
                   <dl class="req-diag-kv-list">
-                    <dt class="req-diag-kv-label">错误类型</dt>
+                    <dt class="req-diag-kv-label">Error type</dt>
                     <dd class="req-diag-kv-val req-diag-mono">{r().error?.type}</dd>
                     <Show when={r().error?.retryAfterMs}>
-                      <dt class="req-diag-kv-label">重试冷却</dt>
+                      <dt class="req-diag-kv-label">Retry after</dt>
                       <dd class="req-diag-kv-val">{r().error?.retryAfterMs} ms</dd>
                     </Show>
                   </dl>
@@ -257,7 +273,7 @@ export function DiagnosticsPanel(props: DiagnosticsPanelProps) {
                   <Show when={r().error?.responseBody}>
                     <div style={{ "margin-top": "8px" }}>
                       <div class="req-diag-kv-label" style={{ "margin-bottom": "4px" }}>
-                        上游原始响应体:
+                        Upstream response body:
                       </div>
                       <div class="req-diag-box error">
                         {r().error?.responseBody}
@@ -269,11 +285,11 @@ export function DiagnosticsPanel(props: DiagnosticsPanelProps) {
 
               <Show when={r().retryDecision}>
                 <div class="req-diag-section">
-                  <h3 class="req-diag-section-title">重试判定</h3>
+                  <h3 class="req-diag-section-title">Retry decision</h3>
                   <div class="req-diag-box">
                     {r().retryDecision?.retry
-                      ? `OpenCode 决定重试，延迟: ${r().retryDecision?.delay ?? 0} ms`
-                      : "OpenCode 决定不重试"}
+                      ? `OpenCode retried after ${r().retryDecision?.delay ?? 0} ms`
+                      : "OpenCode did not retry"}
                   </div>
                 </div>
               </Show>
