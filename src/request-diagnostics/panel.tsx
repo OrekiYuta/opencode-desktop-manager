@@ -1,71 +1,82 @@
-import { For, Show, createSignal, onCleanup, onMount } from "solid-js"
-import { DiagnosticsRpc } from "./rpc.js"
+import { For, Show, createEffect, createSignal, onCleanup, onMount, untrack } from "solid-js"
+import type { SessionRef } from "@opencode/plugin/gui"
+import { clearDiagnostics, diagnosticsError, readDiagnostics } from "./client.js"
 import type { RequestDiagnosticsRecord, DiagnosticsSummaryResult } from "./types.js"
 
 export interface DiagnosticsPanelProps {
-  client: () => any
-  sessionID: () => string
+  session: () => SessionRef
 }
 
 export function DiagnosticsPanel(props: DiagnosticsPanelProps) {
-  const [summary, setSummary] = createSignal<DiagnosticsSummaryResult>({
-    records: [],
-    failedCount: 0,
-    successCount: 0,
-    totalCount: 0,
-  })
+  const [summary, setSummary] = createSignal<DiagnosticsSummaryResult>()
   const [filter, setFilter] = createSignal<"all" | "fail" | "success">("all")
   const [selectedRecord, setSelectedRecord] = createSignal<RequestDiagnosticsRecord | null>(null)
   const [loading, setLoading] = createSignal(false)
   const [error, setError] = createSignal<string | undefined>()
 
   const controller = new AbortController()
+  let generation = 0
+
+  function isCurrent(session: SessionRef, directory: string, version: number) {
+    const current = props.session()
+    return !controller.signal.aborted && version === generation && current.key === session.key && current.location?.directory === directory
+  }
 
   async function loadData() {
-    const sessionID = props.sessionID()
-    if (!sessionID || controller.signal.aborted) return
+    const session = props.session()
+    const directory = session.location?.directory
+    if (!directory || !session.id || controller.signal.aborted || loading()) return
+    const version = ++generation
     try {
       setLoading(true)
-      const res = (await props.client().rpc(DiagnosticsRpc).listBySession(
-        { sessionID },
-        { signal: controller.signal },
-      )) as DiagnosticsSummaryResult
-      if (res) {
+      const res = await readDiagnostics(session, controller.signal)
+      if (isCurrent(session, directory, version)) {
         setSummary(res)
         setError(undefined)
       }
     } catch (e) {
-      // Keep the previous snapshot; surface why the refresh failed.
-      if (!controller.signal.aborted) {
-        setError(e instanceof Error ? e.message : String(e))
+      if (isCurrent(session, directory, version)) {
+        setError(diagnosticsError(e))
       }
     } finally {
-      setLoading(false)
+      if (isCurrent(session, directory, version)) setLoading(false)
     }
   }
 
   async function clearData() {
-    const sessionID = props.sessionID()
-    if (!sessionID || controller.signal.aborted) return
+    const session = props.session()
+    const directory = session.location?.directory
+    if (!directory || !session.id || controller.signal.aborted || loading()) return
+    const version = ++generation
     try {
-      await props.client().rpc(DiagnosticsRpc).clearBySession(
-        { sessionID },
-        { signal: controller.signal },
-      )
-      setSummary({
-        records: [],
-        failedCount: 0,
-        successCount: 0,
-        totalCount: 0,
+      setLoading(true)
+      await clearDiagnostics(session, controller.signal)
+      if (!isCurrent(session, directory, version)) return
+      setSummary((current) => current && {
+        ...current, records: [], failedCount: 0, successCount: 0, totalCount: 0,
       })
       setSelectedRecord(null)
+      setError(undefined)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (isCurrent(session, directory, version)) setError(diagnosticsError(e))
+    } finally {
+      if (isCurrent(session, directory, version)) setLoading(false)
     }
   }
 
+  createEffect(() => {
+    const session = props.session()
+    const key = session.key
+    const directory = session.location?.directory
+    ++generation
+    setSummary(undefined)
+    setSelectedRecord(null)
+    setLoading(false)
+    setError(directory ? undefined : "Waiting for session location")
+    if (key && directory) untrack(() => void loadData())
+  })
+
   onMount(() => {
-    void loadData()
     const interval = setInterval(() => {
       void loadData()
     }, 3000)
@@ -76,7 +87,7 @@ export function DiagnosticsPanel(props: DiagnosticsPanelProps) {
   })
 
   const visibleRecords = () => {
-    const records = summary().records
+    const records = summary()?.records ?? []
     const f = filter()
     if (f === "all") return records
     return records.filter((r) => r.status === f)
@@ -116,7 +127,7 @@ export function DiagnosticsPanel(props: DiagnosticsPanelProps) {
               <div class="req-diag-head">
                 <div>
                   <h2 class="req-diag-title">Request timeline</h2>
-                  <p class="req-diag-subtitle">Model requests and diagnostics for this session</p>
+                  <p class="req-diag-subtitle">Up to 50 requests kept in memory. HTTP success does not confirm the response stream completed.</p>
                 </div>
                 <div class="req-diag-actions">
                   <button
@@ -129,6 +140,7 @@ export function DiagnosticsPanel(props: DiagnosticsPanelProps) {
                   <button
                     class="req-diag-action-btn"
                     onClick={() => void clearData()}
+                    disabled={loading()}
                   >
                     Clear
                   </button>
@@ -137,19 +149,24 @@ export function DiagnosticsPanel(props: DiagnosticsPanelProps) {
               <Show when={error()}>
                 <div class="req-diag-error">Could not load diagnostics: {error()}</div>
               </Show>
+              <Show when={summary()?.monitoring !== "active" && summary()?.monitoring}>
+                <div class="req-diag-error">
+                  {summary()?.monitoring === "unavailable" ? "Request monitoring is unavailable." : "Some request hooks are unavailable; records may be incomplete."}
+                </div>
+              </Show>
 
               <div class="req-diag-summary">
                 <div class="req-diag-summary-item">
                   <span class="req-diag-summary-label">Total</span>
-                  <span class="req-diag-summary-val">{summary().totalCount}</span>
+                  <span class="req-diag-summary-val">{summary()?.monitoring === "unavailable" ? "—" : summary()?.totalCount ?? "—"}</span>
                 </div>
                 <div class="req-diag-summary-item">
                   <span class="req-diag-summary-label">Succeeded</span>
-                  <span class="req-diag-summary-val">{summary().successCount}</span>
+                  <span class="req-diag-summary-val">{summary()?.monitoring === "unavailable" ? "—" : summary()?.successCount ?? "—"}</span>
                 </div>
                 <div class="req-diag-summary-item">
                   <span class="req-diag-summary-label">Failed</span>
-                  <span class="req-diag-summary-val failed">{summary().failedCount}</span>
+                  <span class="req-diag-summary-val failed">{summary()?.monitoring === "unavailable" ? "—" : summary()?.failedCount ?? "—"}</span>
                 </div>
               </div>
 
@@ -182,7 +199,7 @@ export function DiagnosticsPanel(props: DiagnosticsPanelProps) {
 
               <Show
                 when={visibleRecords().length > 0}
-                fallback={<div class="req-diag-empty">No matching requests yet.</div>}
+                fallback={<div class="req-diag-empty">{summary() ? "No matching requests yet." : error() ? "Diagnostics are unavailable." : "Loading diagnostics…"}</div>}
               >
                 <ol class="req-diag-timeline">
                   <For each={visibleRecords()}>
@@ -232,7 +249,7 @@ export function DiagnosticsPanel(props: DiagnosticsPanelProps) {
               </div>
 
               <h2 class="req-diag-detail-title">
-                {r().status === "fail" ? r().error?.type || "Request failed" : "Request completed"}
+                {r().status === "fail" ? r().error?.type || "HTTP request failed" : r().status === "pending" ? "Request pending" : "HTTP response received"}
               </h2>
               <div class="req-diag-detail-sub">
                 {r().model.provider} / {r().model.id}

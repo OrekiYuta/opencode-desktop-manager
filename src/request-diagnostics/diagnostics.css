@@ -1,6 +1,5 @@
-.req-diag-header-button,
-.req-diag-header-button * {
-  font-weight: 400 !important;
+.req-diag-header-button {
+  font-weight: 400;
 }
 
 .req-diag-panel {

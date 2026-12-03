@@ -1179,6 +1179,7 @@ var DiagnosticsRpc = Rpc2.define({
       output: {
         type: "object",
         properties: {
+          monitoring: { type: "string", enum: ["active", "partial", "unavailable"] },
           records: {
             type: "array",
             items: {
@@ -1254,7 +1255,7 @@ var DiagnosticsRpc = Rpc2.define({
           successCount: { type: "number" },
           totalCount: { type: "number" }
         },
-        required: ["records", "failedCount", "successCount", "totalCount"]
+        required: ["monitoring", "records", "failedCount", "successCount", "totalCount"]
       }
     },
     clearBySession: {
@@ -1281,7 +1282,9 @@ var DiagnosticsRpc = Rpc2.define({
 var MAX_RECORDS_PER_SESSION = 50;
 var RequestDiagnosticsService = class {
   recordsBySession = /* @__PURE__ */ new Map();
-  activeRequestBySession = /* @__PURE__ */ new Map();
+  recordByRequest = /* @__PURE__ */ new WeakMap();
+  requestAssociatedRecords = /* @__PURE__ */ new WeakSet();
+  hookCount = 0;
   ctx;
   constructor(ctx) {
     this.ctx = ctx;
@@ -1290,113 +1293,155 @@ var RequestDiagnosticsService = class {
     const unsubs = [];
     try {
       const unsubModelReq = await this.ctx.session.hook("model.request", async (event) => {
-        const id = `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        const record2 = {
-          id,
-          sessionID: event.sessionID,
-          status: "pending",
-          startTime: Date.now(),
-          model: {
-            provider: event.model.provider,
-            id: event.model.id
-          },
-          agent: event.agent,
-          kind: event.kind,
-          attempt: 1
-        };
-        this.activeRequestBySession.set(event.sessionID, record2);
-        this.addRecord(event.sessionID, record2);
+        this.observe(() => {
+          if (!this.isValidIdentity(event.sessionID, event.model, event.kind)) return;
+          const record2 = this.createRecord(event.sessionID, event.agent, event.model, event.kind);
+          this.addRecord(event.sessionID, record2);
+        });
       });
       if (unsubModelReq) unsubs.push(unsubModelReq);
-    } catch (e) {
+    } catch {
     }
     try {
       const unsubHttpReq = await this.ctx.session.hook("http.request", async (event) => {
-        let active = this.activeRequestBySession.get(event.sessionID);
-        if (!active) {
-          active = {
-            id: `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-            sessionID: event.sessionID,
-            status: "pending",
-            startTime: Date.now(),
-            model: {
-              provider: event.model.provider,
-              id: event.model.id
-            },
-            agent: event.agent,
-            kind: event.kind,
-            attempt: 1
+        this.observe(() => {
+          if (!this.isValidIdentity(event.sessionID, event.model, event.kind)) return;
+          const request = event.request;
+          if (!request || typeof request !== "object") return;
+          const candidates = (this.recordsBySession.get(event.sessionID) ?? []).filter(
+            (candidate) => candidate.status === "pending" && !this.requestAssociatedRecords.has(candidate) && candidate.kind === event.kind && candidate.model.provider === event.model.providerID && candidate.model.id === event.model.id
+          );
+          const record2 = candidates[candidates.length - 1] ?? this.createRecord(event.sessionID, event.agent, event.model, event.kind);
+          if (!this.recordsBySession.get(event.sessionID)?.includes(record2)) {
+            this.addRecord(event.sessionID, record2);
+          }
+          this.requestAssociatedRecords.add(record2);
+          this.recordByRequest.set(request, record2);
+          let requestSize;
+          try {
+            const value = request.headers?.get("content-length");
+            if (value) {
+              const parsed = Number(value);
+              if (Number.isFinite(parsed) && parsed >= 0) requestSize = parsed;
+            }
+          } catch {
+          }
+          record2.http = {
+            ...typeof request.method === "string" ? { method: request.method } : {},
+            // Deliberately omit the raw URL: query strings and path segments can contain secrets.
+            ...requestSize !== void 0 ? { requestSize } : {}
           };
-          this.activeRequestBySession.set(event.sessionID, active);
-          this.addRecord(event.sessionID, active);
-        }
-        let requestSize;
-        try {
-          const cl = event.request.headers?.get("content-length");
-          if (cl) requestSize = parseInt(cl, 10);
-        } catch {
-        }
-        active.http = {
-          method: event.request.method,
-          url: event.request.url,
-          requestSize
-        };
+        });
       });
       if (unsubHttpReq) unsubs.push(unsubHttpReq);
-    } catch (e) {
+    } catch {
     }
     try {
       const unsubHttpRes = await this.ctx.session.hook("http.response", async (event) => {
-        const active = this.activeRequestBySession.get(event.sessionID);
-        if (active) {
-          active.endTime = Date.now();
-          active.durationMs = active.endTime - active.startTime;
-          if (!active.http) {
-            active.http = {};
+        this.observe(() => {
+          if (!this.isValidIdentity(event.sessionID, event.model, event.kind) || !event.request || !event.response) return;
+          let record2 = this.recordByRequest.get(event.request);
+          if (!record2) {
+            const candidates = (this.recordsBySession.get(event.sessionID) ?? []).filter(
+              (candidate) => candidate.status === "pending" && this.requestAssociatedRecords.has(candidate) && candidate.kind === event.kind && candidate.model.provider === event.model.providerID && candidate.model.id === event.model.id
+            );
+            if (candidates.length === 1) record2 = candidates[0];
           }
-          active.http.status = event.response.status;
-          active.http.statusText = event.response.statusText;
-          if (event.response.ok) {
-            active.status = "success";
-          } else {
-            active.status = "fail";
+          if (!record2 || record2.sessionID !== event.sessionID) return;
+          const status = event.response.status;
+          const ok = event.response.ok;
+          if (typeof status === "number" && Number.isFinite(status)) {
+            record2.http = { ...record2.http, status };
           }
-        }
+          const endTime = Date.now();
+          record2.endTime = endTime;
+          record2.durationMs = Math.max(0, endTime - record2.startTime);
+          record2.status = ok === true ? "success" : "fail";
+        });
       });
       if (unsubHttpRes) unsubs.push(unsubHttpRes);
-    } catch (e) {
+    } catch {
     }
     try {
       const unsubRetry = await this.ctx.session.hook("retry", async (event) => {
-        const active = this.activeRequestBySession.get(event.sessionID);
-        if (active) {
-          active.status = "fail";
-          active.endTime = Date.now();
-          active.durationMs = active.endTime - active.startTime;
-          active.attempt = event.attempt;
-          active.error = {
-            type: event.error.type,
-            message: event.error.message,
-            status: event.error.status,
-            responseBody: event.error.response?.body,
-            retryAfterMs: event.error.retryAfterMs
+        this.observe(() => {
+          if (typeof event.sessionID !== "string" || !this.isModelRef(event.model)) return;
+          const candidates = (this.recordsBySession.get(event.sessionID) ?? []).filter(
+            (record3) => (record3.status === "pending" || record3.status === "fail") && record3.model.provider === event.model.providerID && record3.model.id === event.model.id
+          );
+          if (candidates.length !== 1) return;
+          const record2 = candidates[0];
+          const decision = event.decision;
+          if (!decision || typeof decision.retry !== "boolean") return;
+          const error = event.error;
+          let diagnosticError;
+          if (error && typeof error.type === "string" && typeof error.message === "string") {
+            diagnosticError = {
+              type: error.type,
+              message: error.message,
+              ...typeof error.status === "number" ? { status: error.status } : {},
+              ...typeof error.retryAfterMs === "number" ? { retryAfterMs: error.retryAfterMs } : {}
+              // Never retain raw provider response bodies; they can contain prompts or credentials.
+            };
+          }
+          if (typeof event.attempt === "number" && Number.isFinite(event.attempt) && event.attempt > 0) {
+            record2.attempt = event.attempt;
+          }
+          if (diagnosticError) record2.error = diagnosticError;
+          record2.retryDecision = {
+            retry: decision.retry,
+            ...decision.retry && typeof decision.delay === "number" ? { delay: decision.delay } : {}
           };
-          active.retryDecision = {
-            retry: event.decision.retry,
-            delay: event.decision.retry ? event.decision.delay : void 0
-          };
-        }
+          if (decision.retry) {
+            record2.status = "pending";
+            delete record2.endTime;
+            delete record2.durationMs;
+            this.requestAssociatedRecords.delete(record2);
+          } else {
+            record2.status = "fail";
+            record2.endTime = Date.now();
+            record2.durationMs = Math.max(0, record2.endTime - record2.startTime);
+          }
+        });
       });
       if (unsubRetry) unsubs.push(unsubRetry);
-    } catch (e) {
+    } catch {
     }
+    this.hookCount = unsubs.length;
     return async () => {
+      this.hookCount = 0;
       for (const unsub of unsubs) {
         try {
           await unsub.dispose();
         } catch {
         }
       }
+    };
+  }
+  observe(callback) {
+    try {
+      callback();
+    } catch {
+    }
+  }
+  isModelRef(model) {
+    if (!model || typeof model !== "object") return false;
+    const candidate = model;
+    return typeof candidate.providerID === "string" && typeof candidate.id === "string";
+  }
+  isValidIdentity(sessionID, model, kind) {
+    return typeof sessionID === "string" && sessionID.length > 0 && this.isModelRef(model) && typeof kind === "string" && ["primary", "compaction", "title", "generate"].includes(kind);
+  }
+  createRecord(sessionID, agent, model, kind) {
+    return {
+      id: `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      sessionID,
+      status: "pending",
+      startTime: Date.now(),
+      model: { provider: model.providerID, id: model.id },
+      ...typeof agent === "string" ? { agent } : {},
+      kind,
+      attempt: 1
     };
   }
   addRecord(sessionID, record2) {
@@ -1414,11 +1459,12 @@ var RequestDiagnosticsService = class {
     const records = this.recordsBySession.get(sessionID) ?? [];
     let failedCount = 0;
     let successCount = 0;
-    for (const r of records) {
-      if (r.status === "fail") failedCount++;
-      else if (r.status === "success") successCount++;
+    for (const record2 of records) {
+      if (record2.status === "fail") failedCount++;
+      else if (record2.status === "success") successCount++;
     }
     return {
+      monitoring: this.hookCount === 4 ? "active" : this.hookCount === 0 ? "unavailable" : "partial",
       records,
       failedCount,
       successCount,
@@ -1427,7 +1473,6 @@ var RequestDiagnosticsService = class {
   }
   clearBySession(sessionID) {
     this.recordsBySession.delete(sessionID);
-    this.activeRequestBySession.delete(sessionID);
     return true;
   }
 };

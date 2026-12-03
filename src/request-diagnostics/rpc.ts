@@ -17,6 +17,7 @@ export const DiagnosticsRpc = Rpc.define({
       output: {
         type: "object",
         properties: {
+          monitoring: { type: "string", enum: ["active", "partial", "unavailable"] },
           records: {
             type: "array",
             items: {
@@ -92,7 +93,7 @@ export const DiagnosticsRpc = Rpc.define({
           successCount: { type: "number" },
           totalCount: { type: "number" },
         },
-        required: ["records", "failedCount", "successCount", "totalCount"],
+        required: ["monitoring", "records", "failedCount", "successCount", "totalCount"],
       },
     },
     clearBySession: {

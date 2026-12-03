@@ -33,6 +33,7 @@ export interface RequestDiagnosticsRecord {
 }
 
 export interface DiagnosticsSummaryResult {
+  monitoring: "active" | "partial" | "unavailable"
   records: RequestDiagnosticsRecord[]
   failedCount: number
   successCount: number

@@ -342,8 +342,7 @@ const definition = Plugin.define({
           : [],
       render: (props) => (
         <DiagnosticsPanel
-          client={() => ctx.client}
-          sessionID={() => props.session.id}
+          session={() => props.session}
         />
       ),
     }
@@ -1293,28 +1292,18 @@ const definition = Plugin.define({
     ctx.add(Slot, {
       at: "session.header",
       render: (input) => (
-        <Show
-          when={!input.compact}
-          fallback={
-            <ctx.ui.IconButton
-              variant="ghost"
-              size="small"
-              icon="outline-list-changelog"
-              label="Request diagnostics"
-              onClick={() => openDiagnostics(input.session)}
-            />
-          }
+        <button
+          type="button"
+          class="odm-favorite-button req-diag-header-button"
+          aria-label="Request diagnostics"
+          title="Request diagnostics"
+          onClick={() => openDiagnostics(input.session)}
         >
-          <ctx.ui.Button
-            class="req-diag-header-button"
-            variant="ghost"
-            size="small"
-            icon="outline-list-changelog"
-            onClick={() => openDiagnostics(input.session)}
-          >
-            Request diagnostics
-          </ctx.ui.Button>
-        </Show>
+          <span aria-hidden="true"><ctx.ui.Icon name="outline-list-changelog" size="small" /></span>
+          <Show when={!input.compact}>
+            <span>Request diagnostics</span>
+          </Show>
+        </button>
       ),
     })
   },
