@@ -1,4 +1,4 @@
-export type ModelTestStatus = "idle" | "testing" | "success" | "error"
+export type ModelTestStatus = "idle" | "testing" | "success" | "error" | "cancelled"
 
 export interface ModelTarget {
   id: string
@@ -8,9 +8,9 @@ export interface ModelTarget {
 }
 
 export interface ModelTestResult {
-  key: string // e.g. "providerID:modelID"
+  key: string // e.g. "providerID:model.id"
   providerID: string
-  modelID: string
+  modelID: string // the selected model's id, not its underlying modelID
   modelName: string
   status: ModelTestStatus
   latency?: number // response time in ms
@@ -92,18 +92,43 @@ export interface TestSingleModelOptions {
 }
 
 const DEFAULT_TEST_PROMPT = "1+1=? Answer with only the number."
+const DEFAULT_TIMEOUT_MS = 15000
+const CLEANUP_TIMEOUT_MS = 2000
+
+// Only inspect known message fields; never stringify arbitrary error objects,
+// which may contain headers, request bodies, or credentials.
+function errorMessage(error: unknown, depth = 0): string | undefined {
+  if (typeof error === "string") return error
+  if (!error || typeof error !== "object" || depth > 3) return undefined
+  try {
+    const value = error as { message?: unknown; error?: unknown; data?: unknown }
+    return errorMessage(value.message, depth + 1)
+      ?? errorMessage(value.error, depth + 1)
+      ?? errorMessage(value.data, depth + 1)
+  } catch {
+    return undefined
+  }
+}
+
+function safeMessage(message: string): string {
+  return message
+    .replace(/\bBearer\s+[^\s,;"']+/gi, "Bearer [redacted]")
+    .replace(/\bBasic\s+[^\s,;"']+/gi, "Basic [redacted]")
+    .replace(/\b((?:api[-_ ]?key|access[-_ ]?token|refresh[-_ ]?token|token|authorization|password|secret)["']?\s*[=:]\s*["']?)[^\s,;"'}]+/gi, "$1[redacted]")
+    .replace(/\b(sk|key|token)-[a-z0-9_-]{8,}/gi, "[redacted]")
+    .replace(/https?:\/\/[^\s"']+/gi, "[url redacted]")
+    .slice(0, 500)
+}
 
 /** OpenCode's free models reject stateless generation but work inside a session. */
 export function isFreeUsageLimitError(error: unknown): boolean {
-  if (typeof error === "string") return /free usage limit/i.test(error)
-  if (!error || typeof error !== "object") return false
-  const message = (error as { message?: unknown }).message
-  return typeof message === "string" && /free usage limit/i.test(message)
+  return /free usage limit/i.test(errorMessage(error) ?? "")
 }
 
 type GenerationOutcome =
-  | { status: "success"; text?: string; latency: number }
+  | { status: "success"; text: string; latency: number }
   | { status: "error"; error: string; latency: number }
+  | { status: "cancelled"; error: string; latency: number }
 
 function elapsedMs(start: number): number {
   return Math.max(1, Math.round(performance.now() - start))
@@ -111,17 +136,23 @@ function elapsedMs(start: number): number {
 
 function createRequestScope(timeoutMs: number, outer?: AbortSignal) {
   const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
-  const abortListener = () => controller.abort()
+  let reason: "timeout" | "cancelled" | undefined
+  const abort = (why: "timeout" | "cancelled") => {
+    if (reason) return
+    reason = why
+    controller.abort()
+  }
+  const timeoutId = setTimeout(() => abort("timeout"), timeoutMs)
+  const abortListener = () => abort("cancelled")
 
   if (outer) {
-    if (outer.aborted) controller.abort()
+    if (outer.aborted) abortListener()
     else outer.addEventListener("abort", abortListener, { once: true })
   }
 
   return {
     signal: controller.signal,
-    timedOut: () => controller.signal.aborted && !outer?.aborted,
+    reason: () => reason,
     dispose() {
       clearTimeout(timeoutId)
       outer?.removeEventListener("abort", abortListener)
@@ -129,43 +160,65 @@ function createRequestScope(timeoutMs: number, outer?: AbortSignal) {
   }
 }
 
-function describeError(error: unknown, timedOut: boolean, outer: AbortSignal | undefined, timeoutMs: number): string {
-  if (outer?.aborted) return "Test cancelled"
-  if (timedOut) return `Request timed out (${Math.round(timeoutMs / 1000)}s)`
-  if (error instanceof Error) return error.message
-  if (typeof error === "string") return error
-  return "Unknown error"
+type RequestScope = ReturnType<typeof createRequestScope>
+
+// Race the signal ourselves: clients are not guaranteed to honor it.
+function abortable<T>(scope: RequestScope, operation: () => Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      scope.signal.removeEventListener("abort", onAbort)
+      reject(new Error("Request aborted"))
+    }
+    if (scope.signal.aborted) return onAbort()
+    scope.signal.addEventListener("abort", onAbort, { once: true })
+    Promise.resolve().then(() => {
+      if (scope.signal.aborted) throw new Error("Request aborted")
+      return operation()
+    }).then(
+      (value) => { scope.signal.removeEventListener("abort", onAbort); resolve(value) },
+      (error) => { scope.signal.removeEventListener("abort", onAbort); reject(error) },
+    )
+  })
+}
+
+function failure(error: unknown, scope: RequestScope, timeoutMs: number, start: number): GenerationOutcome {
+  const latency = elapsedMs(start)
+  if (scope.reason() === "cancelled") return { status: "cancelled", error: "Test cancelled", latency }
+  if (scope.reason() === "timeout") return { status: "error", error: `Request timed out (${timeoutMs}ms)`, latency }
+  return { status: "error", error: safeMessage(errorMessage(error) || "Unknown error"), latency }
+}
+
+function responseText(response: unknown): string {
+  if (response && typeof response === "object") {
+    const value = response as { text?: unknown; error?: unknown }
+    if (value.error) throw value.error
+    if (typeof value.text === "string" && value.text.trim()) return value.text
+  }
+  throw new Error("Generation returned no text")
 }
 
 async function generateStateless(
   client: MinimalOpenCodeClient,
   model: ModelTarget,
   prompt: string,
+  scope: RequestScope,
   timeoutMs: number,
-  outer?: AbortSignal,
+  start: number,
 ): Promise<GenerationOutcome> {
-  const start = performance.now()
-  const scope = createRequestScope(timeoutMs, outer)
   try {
-    const generateFn = client.generate?.text || client.experimental?.generate?.text
-    if (!generateFn) throw new Error("generate.text API unavailable on client")
+    const generate = client.experimental?.generate ?? client.generate
+    if (!generate?.text) throw new Error("generate.text API unavailable on client")
 
-    const res = await generateFn(
+    const res = await abortable(scope, () => generate.text(
       {
         prompt,
         model: { id: model.id, providerID: model.providerID },
       },
       { signal: scope.signal },
-    )
-    return { status: "success", text: res?.text, latency: elapsedMs(start) }
+    ))
+    return { status: "success", text: responseText(res), latency: elapsedMs(start) }
   } catch (error) {
-    return {
-      status: "error",
-      error: describeError(error, scope.timedOut(), outer, timeoutMs),
-      latency: elapsedMs(start),
-    }
-  } finally {
-    scope.dispose()
+    return failure(error, scope, timeoutMs, start)
   }
 }
 
@@ -173,48 +226,56 @@ async function generateInSession(
   client: MinimalOpenCodeClient,
   model: ModelTarget,
   prompt: string,
+  scope: RequestScope,
   timeoutMs: number,
-  outer?: AbortSignal,
-): Promise<GenerationOutcome | undefined> {
+  start: number,
+): Promise<GenerationOutcome> {
   const session = client.session
-  if (!session) return undefined
+  if (!session) return failure(new Error("session API unavailable on client"), scope, timeoutMs, start)
 
-  const start = performance.now()
-  const scope = createRequestScope(timeoutMs, outer)
   let sessionID: string | undefined
+  let cleanupStarted = false
+  const cleanup = () => {
+    if (!sessionID || cleanupStarted) return
+    cleanupStarted = true
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), CLEANUP_TIMEOUT_MS)
+    try {
+      Promise.resolve(session.remove({ sessionID }, { signal: controller.signal }))
+        .catch(() => {})
+        .finally(() => clearTimeout(timer))
+    } catch {
+      clearTimeout(timer)
+    }
+  }
 
   try {
-    const created = await session.create(
+    await abortable(scope, () => session.create(
       {
         title: `Model test: ${model.name}`,
         model: { id: model.id, providerID: model.providerID },
       },
       { signal: scope.signal },
-    )
-    sessionID = created?.id
+    ).then((created) => {
+      const error = (created as { error?: unknown } | undefined)?.error
+      if (error) throw error
+      sessionID = typeof created?.id === "string" && created.id.trim() ? created.id : undefined
+      // Creation can finish after the timeout/cancellation has already settled.
+      if (scope.signal.aborted) cleanup()
+      return created
+    }))
     if (!sessionID) throw new Error("Session creation returned no id")
+    const activeSessionID = sessionID
 
-    const res = await session.generate(
-      { sessionID, prompt },
+    const res = await abortable(scope, () => session.generate(
+      { sessionID: activeSessionID, prompt },
       { signal: scope.signal },
-    )
-    return { status: "success", text: res?.text, latency: elapsedMs(start) }
+    ))
+    return { status: "success", text: responseText(res), latency: elapsedMs(start) }
   } catch (error) {
-    return {
-      status: "error",
-      error: describeError(error, scope.timedOut(), outer, timeoutMs),
-      latency: elapsedMs(start),
-    }
+    return failure(error, scope, timeoutMs, start)
   } finally {
-    scope.dispose()
-    if (sessionID) {
-      // The probe session is an implementation detail; never leave it behind.
-      try {
-        await session.remove({ sessionID })
-      } catch {
-        // Best effort: a failed cleanup must not change the test result.
-      }
-    }
+    cleanup()
   }
 }
 
@@ -226,7 +287,7 @@ function resultFromOutcome(
   const base = {
     key,
     providerID: model.providerID,
-    modelID: model.modelID,
+    modelID: model.id,
     modelName: model.name,
     latency: outcome.latency,
     testedAt: Date.now(),
@@ -234,12 +295,13 @@ function resultFromOutcome(
   if (outcome.status === "success") {
     return { ...base, status: "success", reply: outcome.text }
   }
-  return { ...base, status: "error", error: outcome.error }
+  return { ...base, status: outcome.status, error: outcome.error }
 }
 
 /**
  * Tests a single model by sending a minimal test prompt.
  *
+ * WorkBuddy authenticates through session hooks, so it must use a session.
  * OpenCode's free models reject stateless generation with a free-usage-limit
  * error even though they work in normal chat sessions. Fall back to a
  * temporary session for those models so the badge reflects real availability.
@@ -249,18 +311,23 @@ export async function testSingleModel(
   model: ModelTarget,
   options: TestSingleModelOptions = {},
 ): Promise<ModelTestResult> {
-  const { timeoutMs = 15000, signal, prompt = DEFAULT_TEST_PROMPT } = options
-  const key = modelKey(model.providerID, model.modelID)
-
-  const primary = await generateStateless(client, model, prompt, timeoutMs, signal)
-  if (primary.status === "success") return resultFromOutcome(key, model, primary)
-
-  if (!signal?.aborted && isFreeUsageLimitError(primary.error) && client.session) {
-    const fallback = await generateInSession(client, model, prompt, timeoutMs, signal)
-    if (fallback) return resultFromOutcome(key, model, fallback)
+  const { signal, prompt = DEFAULT_TEST_PROMPT } = options
+  const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs! > 0 ? options.timeoutMs! : DEFAULT_TIMEOUT_MS
+  const key = modelKey(model.providerID, model.id)
+  const start = performance.now()
+  const scope = createRequestScope(timeoutMs, signal)
+  try {
+    if (/^workbuddy-\d+$/i.test(model.providerID)) {
+      return resultFromOutcome(key, model, await generateInSession(client, model, prompt, scope, timeoutMs, start))
+    }
+    const primary = await generateStateless(client, model, prompt, scope, timeoutMs, start)
+    if (primary.status === "error" && !scope.signal.aborted && isFreeUsageLimitError(primary.error) && client.session) {
+      return resultFromOutcome(key, model, await generateInSession(client, model, prompt, scope, timeoutMs, start))
+    }
+    return resultFromOutcome(key, model, primary)
+  } finally {
+    scope.dispose()
   }
-
-  return resultFromOutcome(key, model, primary)
 }
 
 export interface TestMultipleModelsOptions extends TestSingleModelOptions {
@@ -330,63 +397,32 @@ export interface MatchProviderItem {
 }
 
 /**
- * Matches a DOM row's title and provider title with a model from client list.
+ * Match only within a verified provider. Pass { providerID } when the caller
+ * has an authoritative provider ID (e.g. the group's data-provider); this
+ * also permits an empty header. A nonempty header must still agree with it.
  */
 export function findModelForElement(
   rowTitle: string,
   providerHeaderTitle: string,
   models: MatchModelItem[],
   providers: MatchProviderItem[] = [],
+  options: { providerID?: string } = {},
 ): MatchModelItem | undefined {
   const clean = (s: string) => s.replace(/\(latest\)/gi, "").trim().toLowerCase()
   const targetTitle = clean(rowTitle)
   const targetProv = clean(providerHeaderTitle)
 
-  if (!targetTitle) return undefined
+  if (!targetTitle || (!targetProv && !options.providerID?.trim())) return undefined
 
-  // 1. Filter by model name match
-  const nameMatches = models.filter((m) => {
-    const mName = clean(m.name)
-    const mId = clean(m.id)
-    return mName === targetTitle || mId === targetTitle
+  const providerIDs = new Set(models.map((model) => model.providerID))
+  const matchingProviders = [...providerIDs].filter((id) => {
+    if (options.providerID && id !== options.providerID) return false
+    if (!targetProv) return true
+    return clean(id) === targetProv || providers.some((p) => p.id === id && clean(p.name) === targetProv)
   })
+  if (matchingProviders.length !== 1) return undefined
 
-  if (nameMatches.length === 1) {
-    return nameMatches[0]
-  }
-
-  // 2. Disambiguate with provider name
-  if (nameMatches.length > 1) {
-    const provMatch = nameMatches.find((m) => {
-      const p = providers.find((prov) => prov.id === m.providerID)
-      const pName = p ? clean(p.name) : ""
-      const mProv = clean(m.providerID)
-
-      return (
-        targetProv.includes(mProv) ||
-        mProv.includes(targetProv) ||
-        (pName && (targetProv.includes(pName) || pName.includes(targetProv))) ||
-        (m.providerID === "opencode" && targetProv.includes("opencode")) ||
-        (m.providerID === "github-copilot" && targetProv.includes("copilot"))
-      )
-    })
-    if (provMatch) return provMatch
-    return nameMatches[0]
-  }
-
-  // 3. Fallback: partial name match within provider if known
-  const partialMatches = models.filter((m) => {
-    const mName = clean(m.name)
-    return mName.includes(targetTitle) || targetTitle.includes(mName)
-  })
-
-  if (partialMatches.length > 0) {
-    const provMatch = partialMatches.find((m) => {
-      const mProv = clean(m.providerID)
-      return targetProv.includes(mProv) || mProv.includes(targetProv)
-    })
-    return provMatch || partialMatches[0]
-  }
-
-  return undefined
+  const matches = models.filter((model) => model.providerID === matchingProviders[0] &&
+    (clean(model.name) === targetTitle || clean(model.id) === targetTitle))
+  return matches.length === 1 ? matches[0] : undefined
 }

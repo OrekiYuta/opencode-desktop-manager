@@ -14,7 +14,11 @@ import {
 
 export let triggerModelTest: (() => Promise<void>) | null = null
 
-const STORAGE_KEY = "opencode:model-test-results:v1"
+// v1 keyed aliases by upstream modelID and may contain results from the
+// incompatible stateless WorkBuddy probe. Do not reuse those results.
+const STORAGE_KEY = "opencode:model-test-results:v2"
+const RESULT_MAX_AGE_MS = 24 * 60 * 60 * 1000
+const TEST_TIMEOUT_MS = 45_000
 const SELECTOR_CONTENT = '[data-slot="dialog-content"].model-dialog'
 const SELECTOR_CONTAINER_CLASS = "odm-model-selector-container"
 const PROVIDER_GROUP = '[data-component="settings-models-provider"], [data-component="provider-model-group"]'
@@ -27,7 +31,9 @@ function loadStoredResults(): Map<string, ModelTestResult> {
       const parsed = JSON.parse(raw) as [string, ModelTestResult][]
       for (const [key, result] of parsed) {
         // A request cannot still be running after the window or plugin was reloaded.
-        if (result.status !== "testing") map.set(key, result)
+        if ((result.status === "success" || result.status === "error") &&
+          typeof result.testedAt === "number" && result.testedAt <= Date.now() &&
+          Date.now() - result.testedAt <= RESULT_MAX_AGE_MS) map.set(key, result)
       }
     }
   } catch {
@@ -38,7 +44,11 @@ function loadStoredResults(): Map<string, ModelTestResult> {
 
 function saveStoredResults(map: Map<string, ModelTestResult>) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify([...map.entries()]))
+    const stored = loadStoredResults()
+    for (const [key, result] of map) {
+      if ((result.testedAt ?? 0) >= (stored.get(key)?.testedAt ?? 0)) stored.set(key, result)
+    }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([...stored.entries()]))
   } catch {
     // Non-blocking
   }
@@ -54,27 +64,46 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
   let abortController: AbortController | null = null
   let scheduledFrame: number | undefined
 
-  let cachedModels: (ModelTarget & { enabled?: boolean })[] = []
+  let cachedModels: (ModelTarget & { enabled?: boolean; type?: string })[] = []
   let cachedProviders: MatchProviderItem[] = []
+  let metadataGeneration = 0
   const singleTests = new Set<string>()
+  const testingKeys = new Set<string>()
   const injected = new Set<HTMLElement>()
   const sizedContainers = new Set<HTMLElement>()
   const bars = new WeakMap<HTMLElement, HTMLElement>()
   const badges = new WeakMap<HTMLElement, HTMLElement>()
   const rendered = new WeakMap<HTMLElement, string>()
 
-  async function refreshModelMetadata() {
+  async function refreshModelMetadata(cancel?: AbortSignal): Promise<boolean> {
+    const generation = ++metadataGeneration
+    const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(10_000), ...(cancel ? [cancel] : [])])
     try {
-      const [modelsRes, providersRes] = await Promise.all([
-        (ctx.client as any).model.list({}, { signal: lifetime.signal }),
-        (ctx.client as any).provider.list({}, { signal: lifetime.signal }),
+      // Some clients do not honor abort, so bound the wait as well as the request.
+      const request = Promise.all([
+        (ctx.client as any).model.list({}, { signal }),
+        (ctx.client as any).provider.list({}, { signal }).catch(() => undefined),
       ])
-      if (disposed) return
-      cachedModels = Array.isArray(modelsRes) ? modelsRes : modelsRes?.data || []
-      cachedProviders = Array.isArray(providersRes) ? providersRes : providersRes?.data || []
+      const [modelsRes, providersRes] = await new Promise<any[]>((resolve, reject) => {
+        const abort = () => {
+          signal.removeEventListener("abort", abort)
+          reject(new Error("Metadata request cancelled"))
+        }
+        if (signal.aborted) return abort()
+        signal.addEventListener("abort", abort, { once: true })
+        request.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort))
+      })
+      if (disposed || generation !== metadataGeneration || signal.aborted) return false
+      const models = Array.isArray(modelsRes) ? modelsRes : modelsRes?.data
+      if (!Array.isArray(models) || models.some((model) => typeof model?.enabled !== "boolean")) return false
+      cachedModels = models
+      const providers = Array.isArray(providersRes) ? providersRes : providersRes?.data
+      if (Array.isArray(providers)) cachedProviders = providers
       scheduleUpdate()
+      return true
     } catch {
       // Keep the last successful metadata if the service is temporarily unavailable.
+      return false
     }
   }
 
@@ -86,17 +115,6 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
     )
   }
 
-  function isRowEnabled(row: HTMLElement): boolean {
-    const input = row.querySelector<HTMLInputElement>('input[type="checkbox"]')
-    if (input) return input.checked
-    const control = row.querySelector<HTMLElement>('[role="switch"]')
-    if (!control) return false
-    const checked = control.getAttribute("aria-checked")
-    if (checked !== null) return checked === "true"
-    return control.getAttribute("data-state") === "checked" ||
-      (control.hasAttribute("data-checked") && control.getAttribute("data-checked") !== "false")
-  }
-
   function resolveModelForRow(row: HTMLElement): ModelTarget | undefined {
     const title = row.querySelector('[data-slot="settings-row-title"], .search-list-title')?.textContent?.trim()
     const group = row.closest<HTMLElement>(PROVIDER_GROUP)
@@ -105,7 +123,7 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
     const providerID = group.dataset.provider
     const providerTitle = group.querySelector(".settings-models-group-title, .provider-model-group-title")?.textContent || ""
     const models = providerID ? cachedModels.filter((model) => model.providerID === providerID) : cachedModels
-    return findModelForElement(title, providerTitle, models, cachedProviders)
+    return findModelForElement(title, providerTitle, models, cachedProviders, { providerID })
   }
 
   function findModelSelectorDialogs(): HTMLElement[] {
@@ -135,6 +153,9 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
         latency: latency || "N/A",
         time: formatDateTime(result.testedAt),
       })
+    } else if (result.status === "cancelled") {
+      text = ctx.t("modelTest.status.cancelled")
+      detail = text
     }
     return { text, title: `${model.name} (${model.providerID})\n${detail}` }
   }
@@ -146,7 +167,11 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
     selector: boolean,
     active: Set<HTMLElement>,
   ) {
-    const result = results.get(modelKey(model.providerID, model.modelID))
+    const key = modelKey(model.providerID, model.id)
+    const stored = results.get(key)
+    const result: ModelTestResult | undefined = testingKeys.has(key)
+      ? { key, providerID: model.providerID, modelID: model.id, modelName: model.name, status: "testing" }
+      : stored && stored.testedAt && Date.now() - stored.testedAt <= RESULT_MAX_AGE_MS ? stored : undefined
     if (!result || result.status === "idle") return
 
     let badge = badges.get(row)
@@ -176,7 +201,10 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
     badge.dataset.modelKey = result.key
     badge.className = `odm-model-status odm-model-status--${selector ? "selector" : "interactive"} odm-model-status--${result.status}`
     badge.title = title
-    badge.setAttribute("aria-label", title)
+    if (!selector) {
+      badge.setAttribute("aria-label", `${text} — ${ctx.t("modelTest.retestModel", { model: model.name })}`)
+      badge.setAttribute("aria-description", title)
+    }
 
     const dot = document.createElement("span")
     dot.className = `odm-model-dot odm-model-dot--${result.status}`
@@ -196,7 +224,10 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
   }
 
   function renderBarContent(bar: HTMLElement) {
-    const summary = computeSummary([...results.values()])
+    const enabledKeys = new Set(cachedModels.filter((model) => model.enabled && (!model.type || model.type === "chat"))
+      .map((model) => modelKey(model.providerID, model.id)))
+    const summary = computeSummary([...results.values()].filter((result) => enabledKeys.has(result.key) &&
+      result.testedAt && Date.now() - result.testedAt <= RESULT_MAX_AGE_MS))
     const disabled = isTesting || singleTests.size > 0
     const label = isTesting
       ? ctx.t("modelTest.testing", { current: testedCount, total: totalCount })
@@ -259,6 +290,8 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
         summaryElement.className = "odm-test-summary"
         bar.append(summaryElement)
       }
+      summaryElement.title = ctx.t("modelTest.summary", { success: summary.success, failed: summary.failed, time })
+      summaryElement.setAttribute("aria-label", summaryElement.title)
       const success = document.createElement("span")
       success.className = "odm-test-summary-dot--success"
       success.textContent = `✓ ${summary.success}`
@@ -363,18 +396,17 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
   }
 
   async function retestSingleModel(model: ModelTarget) {
-    const key = modelKey(model.providerID, model.modelID)
+    const key = modelKey(model.providerID, model.id)
     if (disposed || isTesting || singleTests.has(key)) return
     singleTests.add(key)
-    results.set(key, {
-      key, providerID: model.providerID, modelID: model.modelID, modelName: model.name, status: "testing",
-    })
+    testingKeys.add(key)
     updateUI()
     try {
-      const result = await testSingleModel(ctx.client, model, { timeoutMs: 15000, signal: lifetime.signal })
-      if (!disposed) results.set(key, result)
+      const result = await testSingleModel(ctx.client, model, { timeoutMs: TEST_TIMEOUT_MS, signal: lifetime.signal })
+      if (!disposed && result.status !== "cancelled") results.set(key, result)
     } finally {
       singleTests.delete(key)
+      testingKeys.delete(key)
       if (!disposed) {
         saveStoredResults(results)
         updateUI()
@@ -389,7 +421,6 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
     totalCount = 0
     const controller = new AbortController()
     abortController = controller
-    const previousResults = new Map(results)
     updateUI()
 
     const loadingToast = ctx.toast.show({
@@ -399,57 +430,42 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
     })
 
     try {
-      await refreshModelMetadata()
+      const metadataLoaded = await refreshModelMetadata(controller.signal)
       if (disposed || controller.signal.aborted) return
-
-      // Only model-provider accordions participate; other settings controls are unrelated.
-      for (let depth = 0; depth < 2; depth++) {
-        const triggers = document.querySelectorAll<HTMLElement>(
-          '.settings-models .settings-models-group-trigger[aria-expanded="false"]:not(:disabled), .settings-models .provider-model-group-trigger[aria-expanded="false"]:not(:disabled)',
-        )
-        if (!triggers.length) break
-        triggers.forEach((trigger) => trigger.click())
-        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-        if (disposed || controller.signal.aborted) return
+      if (!metadataLoaded) {
+        ctx.toast.show({ variant: "error", title: ctx.t("modelTest.toast.scanFailed") })
+        return
       }
 
       const enabledTargets: ModelTarget[] = []
       const seenKeys = new Set<string>()
       function include(model: ModelTarget) {
-        const key = modelKey(model.providerID, model.modelID)
+        const key = modelKey(model.providerID, model.id)
         if (seenKeys.has(key)) return
         seenKeys.add(key)
         enabledTargets.push(model)
       }
-      for (const model of cachedModels) {
-        if (model.enabled) include(model)
-      }
-      for (const row of findModelRows()) {
-        if (!isRowEnabled(row)) continue
-        const model = resolveModelForRow(row)
-        if (model) include(model)
-      }
+      const skipped = cachedModels.filter((model) => model.enabled && model.type && model.type !== "chat").length
+      for (const model of cachedModels) if (model.enabled && (!model.type || model.type === "chat")) include(model)
 
       if (!enabledTargets.length) {
-        ctx.toast.show({ variant: "default", title: ctx.t("modelTest.toast.noneEnabled") })
+        ctx.toast.show({ variant: "default", title: skipped ? ctx.t("modelTest.toast.skipped", { count: skipped }) : ctx.t("modelTest.toast.noneEnabled") })
         return
       }
       totalCount = enabledTargets.length
       for (const model of enabledTargets) {
-        const key = modelKey(model.providerID, model.modelID)
-        results.set(key, {
-          key, providerID: model.providerID, modelID: model.modelID, modelName: model.name, status: "testing",
-        })
+        testingKeys.add(modelKey(model.providerID, model.id))
       }
       updateUI()
 
       await testMultipleModels(ctx.client, enabledTargets, {
         concurrency: 3,
-        timeoutMs: 15000,
+        timeoutMs: TEST_TIMEOUT_MS,
         signal: controller.signal,
         onModelResult(result) {
           if (disposed) return
-          results.set(result.key, result)
+          testingKeys.delete(result.key)
+          if (result.status !== "cancelled") results.set(result.key, result)
           saveStoredResults(results)
           testedCount++
           updateUI()
@@ -458,7 +474,7 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
       if (disposed || controller.signal.aborted) return
 
       const summary = computeSummary(
-        enabledTargets.map((model) => results.get(modelKey(model.providerID, model.modelID))!),
+        enabledTargets.map((model) => results.get(modelKey(model.providerID, model.id))!),
       )
       ctx.toast.show(summary.failed === 0
         ? { variant: "success", title: ctx.t("modelTest.toast.allSuccess", { total: summary.total }) }
@@ -466,6 +482,7 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
           variant: "error",
           title: ctx.t("modelTest.toast.complete", { success: summary.success, failed: summary.failed }),
         })
+      if (skipped) ctx.toast.show({ variant: "default", title: ctx.t("modelTest.toast.skipped", { count: skipped }) })
     } catch (error: unknown) {
       if (!disposed && !controller.signal.aborted) {
         ctx.toast.show({
@@ -478,13 +495,7 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
       isTesting = false
       abortController = null
       if (!disposed) {
-        // Queued models that were cancelled have no new result.
-        for (const [key, result] of results) {
-          if (result.status !== "testing") continue
-          const previous = previousResults.get(key)
-          if (previous) results.set(key, previous)
-          else results.delete(key)
-        }
+        testingKeys.clear()
         saveStoredResults(results)
         updateUI()
       }
@@ -493,6 +504,13 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
 
   const runModelTest = () => testAllEnabledModels()
   const observer = new MutationObserver(scheduleUpdate)
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== STORAGE_KEY) return
+    for (const [key, result] of loadStoredResults()) {
+      if ((result.testedAt ?? 0) > (results.get(key)?.testedAt ?? 0)) results.set(key, result)
+    }
+    scheduleUpdate()
+  }
 
   function cleanup() {
     if (disposed) return
@@ -503,6 +521,7 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
     if (scheduledFrame !== undefined) cancelAnimationFrame(scheduledFrame)
     lifetime.abort()
     abortController?.abort()
+    window.removeEventListener("storage", onStorage)
     for (const element of injected) element.remove()
     for (const container of sizedContainers) container.classList.remove(SELECTOR_CONTAINER_CLASS)
     injected.clear()
@@ -514,6 +533,7 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
   } else {
     triggerModelTest = runModelTest
     ctx.signal.addEventListener("abort", cleanup, { once: true })
+    window.addEventListener("storage", onStorage)
     updateUI()
     void refreshModelMetadata()
   }
