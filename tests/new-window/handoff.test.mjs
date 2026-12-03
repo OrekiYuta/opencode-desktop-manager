@@ -4,7 +4,7 @@ import {
   NEW_WINDOW_REQUEST_TTL,
   createNewWindowRequest,
   shouldOpenInNewWindow,
-} from "../../src/session-manager/new-window.ts"
+} from "../../src/new-window/handoff.ts"
 
 test("creates a request for the session and its server", () => {
   const request = createNewWindowRequest({ server: "sidecar", session: "session-a" }, 1000, "token")

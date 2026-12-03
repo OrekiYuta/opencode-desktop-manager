@@ -11,7 +11,7 @@ Personal enhancements for OpenCode Desktop that make everyday use smoother. Buil
 - **WorkBuddy Usage & Check-in** — Track multiple WorkBuddy accounts, credits, and daily rewards.
 - **Model Availability Tester** — Measure latency and availability of enabled models in Model Settings.
 - **Right Phrase** — Generate English phrasing and reply drafts from the titlebar.
-- **New Window** — Open another desktop window with the app's own shortcut.
+- **New Window** — Open another desktop window using the app's native menu action on macOS and shortcut on Windows/Linux.
 
 ## Installation
 

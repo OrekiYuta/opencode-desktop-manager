@@ -1,6 +1,5 @@
 export * from "./favorites"
 export * from "./favorites-ui"
-export * from "./new-window"
 export * from "./open-session"
 export * from "./project-groups"
 export * from "./session-card-grid"
