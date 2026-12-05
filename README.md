@@ -12,6 +12,7 @@ Personal enhancements for OpenCode Desktop that make everyday use smoother. Buil
 - **Model Availability Tester** — Measure latency and availability of enabled models in Model Settings.
 - **Right Phrase** — Generate English phrasing and reply drafts from the titlebar.
 - **New Window** — Open another desktop window using the app's native menu action on macOS and shortcut on Windows/Linux.
+- **Provider Proxy** — Select providers whose model requests should use an HTTP CONNECT proxy.
 
 ## Installation
 
@@ -62,6 +63,16 @@ Clone the repository and reference its local directory in `~/.config/opencode/op
 The GitHub username is fetched separately and may be unavailable even when usage is available. Credit values and percentages are shown only when the response establishes a token-billed, finite quota. Unlimited, non-token-billed, missing or unrecognized fields are not treated as AI credits. Dates are displayed in the local time zone.
 
 The GUI plugin API is experimental; button placement and compatibility depend on the Desktop release. Usage is for the active account, not the current conversation. The endpoint and field meanings are based on observed responses and may differ by plan; they are not a stable GitHub public API.
+
+## Use Provider Proxy
+
+Open **Provider Proxy** from the titlebar or command palette, enter an HTTP proxy origin, add configured providers from the dropdown, and save. Unselected providers use their normal route. Selected model requests are sent through a local relay and the configured HTTP CONNECT proxy; a proxy failure does not trigger a direct retry. Remove a provider and save to restore the normal route for future requests. Google Gemini's direct route may be unavailable in some regions; the dialog links to Google's region list.
+
+Only HTTP proxy URLs without credentials, paths, or query strings are supported. The connection test sends no model prompt or API key, but requires an HTTPS provider base URL to have been observed in a model request first. WebSocket model requests for selected providers are blocked. Providers with incompatible request signing, non-HTTPS endpoints, or plugins that change network requests may not work with this mechanism. This setting is not a system-wide proxy and does not route unrelated traffic, tools, authentication, or provider metadata.
+
+The dropdown shows providers with enabled chat models in OpenCode's current inventory; a provider without such a model will not appear, and inclusion does not guarantee its credentials or network connection work. The inventory can change during startup; reopen the dialog if a newly configured provider is missing. Previously selected providers that disappear can still be removed. If saved settings cannot be read, the dialog offers an explicit reset; confirming it erases the selection and restores normal routing, which can be direct.
+
+Copilot Fusion is unavailable while GitHub Copilot is selected for proxying: its separate routing service does not use the model request hook. Choose another Copilot model or remove GitHub Copilot from the selection. Third-party plugins that send requests outside OpenCode's model hooks can bypass this setting; do not rely on it as a system-wide network isolation guarantee.
 
 ## Use Right Phrase
 

@@ -1,5 +1,5 @@
 import { Plugin } from "@opencode/plugin"
-import fusionPlugin from "./github-copilot-fusion/index.js"
+import fusionPlugin, { createFusionPlugin } from "./github-copilot-fusion/index.js"
 import { UsageRpc } from "./github-copilot-usage/rpc.js"
 import { UsageService } from "./github-copilot-usage/service.js"
 import { DiagnosticsRpc } from "./request-diagnostics/rpc.js"
@@ -8,6 +8,8 @@ import { WorkBuddyRpc } from "./workbuddy/rpc.js"
 import { WorkBuddyService } from "./workbuddy/service.js"
 import { setupWorkBuddyAuth } from "./workbuddy/auth.js"
 import { setupWorkBuddyProviders } from "./workbuddy/provider.js"
+import { ProviderProxyRpc } from "./provider-proxy/rpc.js"
+import { ProviderProxyService } from "./provider-proxy/service.js"
 
 export default Plugin.define({
   id: fusionPlugin.id,
@@ -29,16 +31,25 @@ export default Plugin.define({
 
     const teardownAuth = await setupWorkBuddyAuth(ctx)
     const teardownProviders = await setupWorkBuddyProviders(ctx)
+    const providerProxy = new ProviderProxyService(ctx)
+    const teardownProviderProxy = await providerProxy.setup()
+    await ctx.rpc.register(ProviderProxyRpc, {
+      getState: async () => providerProxy.getState(),
+      configure: async (input) => providerProxy.configure(input as { proxyUrl: string; selectedProviders: string[] }),
+      reset: async (input) => providerProxy.reset(input as { confirm: true }),
+      testConnection: async (input) => providerProxy.testConnection(input as { providerID: string }),
+    })
     const workbuddy = new WorkBuddyService(ctx)
     await ctx.rpc.register(WorkBuddyRpc, {
       get: async (input) => workbuddy.get(input as { refresh?: boolean }),
       checkinAll: async () => workbuddy.checkinAll(),
     })
 
-    const fusionTeardown = await fusionPlugin.setup(ctx)
+    const fusionTeardown = await createFusionPlugin(() => providerProxy.blocksFusionDirect()).setup(ctx)
 
     return async () => {
       await teardownHooks?.()
+      await teardownProviderProxy()
       await teardownProviders?.()
       await teardownAuth?.()
       if (typeof fusionTeardown === "function") {

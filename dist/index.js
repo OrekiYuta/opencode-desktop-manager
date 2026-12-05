@@ -390,34 +390,34 @@ var FusionRouter = class _FusionRouter {
    * `{ ok: false, reason }` so callers degrade to the anchor. Concurrent
    * turns for the same key share one /auto call.
    */
-  async route(request) {
-    const { credsKey: k, sessionID, variant, text, route } = request;
+  async route(request3) {
+    const { credsKey: k, sessionID, variant, text, route } = request3;
     const key = _FusionRouter.key(k, sessionID, variant, route, text);
     if (key === void 0) {
-      return this.routeFresh(request, void 0);
+      return this.routeFresh(request3, void 0);
     }
     const pending = this.inflight.get(key);
     if (pending) return pending;
-    const promise = this.routePinned(request, key).finally(() => this.inflight.delete(key));
+    const promise = this.routePinned(request3, key).finally(() => this.inflight.delete(key));
     this.inflight.set(key, promise);
     return promise;
   }
-  async routePinned(request, key) {
+  async routePinned(request3, key) {
     const cached = this.cache.get(key);
     if (cached && _FusionRouter.isFresh(cached, this.now, this.skewMs)) {
-      if (!request.image || cached.vision !== false) {
+      if (!request3.image || cached.vision !== false) {
         cached.turns += 1;
         return { ok: true, entry: cached };
       }
       this.log(`fusion: re-routing ${key} - image prompt vs pinned model without vision support`);
       this.cache.delete(key);
-      const result = await this.routeFresh(request, void 0);
+      const result = await this.routeFresh(request3, void 0);
       return result;
     }
-    return this.routeFresh(request, cached);
+    return this.routeFresh(request3, cached);
   }
-  async routeFresh(request, cached) {
-    const { baseURL, token, sessionID, variant, tier, text, image, route } = request;
+  async routeFresh(request3, cached) {
+    const { baseURL, token, sessionID, variant, tier, text, image, route } = request3;
     const previousTurns = cached?.turns ?? 0;
     const result = await this.client.selectModel({
       baseURL,
@@ -433,9 +433,9 @@ var FusionRouter = class _FusionRouter {
       this.log(`fusion: picked ${auto.modelId} but prompt carries an image; falling back to anchor`);
       return { ok: false, reason: `fusion picked ${auto.modelId} without vision support`, code: "no_vision" };
     }
-    const allowed = await this.client.supportsWire(baseURL, token, auto.modelId, request.wire, auto.endpoints);
+    const allowed = await this.client.supportsWire(baseURL, token, auto.modelId, request3.wire, auto.endpoints);
     if (allowed === false) {
-      return this.previousOrFail(cached, `selected model ${auto.modelId} does not serve ${request.wire} wire`, "wrong_wire");
+      return this.previousOrFail(cached, `selected model ${auto.modelId} does not serve ${request3.wire} wire`, "wrong_wire");
     }
     if (this.options.log) {
       this.log(
@@ -449,7 +449,7 @@ var FusionRouter = class _FusionRouter {
       vision: auto.vision,
       turns: previousTurns + 1
     };
-    const key = _FusionRouter.key(request.credsKey, sessionID, variant, route, text);
+    const key = _FusionRouter.key(request3.credsKey, sessionID, variant, route, text);
     if (key !== void 0) this.cache.set(key, entry);
     return { ok: true, entry };
   }
@@ -642,7 +642,7 @@ function sanitizeCallIds(body) {
 var PROVIDER_ID = "github-copilot";
 var MODEL_ID = "fusion";
 var PREFERRED_ANCHORS = ["gpt-6-luna", "gpt-6.1-sol", "gpt-6-terra", "gpt-6-astra", "gpt-6-sol", "gpt-5.4", "gpt-5.3-codex"];
-var github_copilot_fusion_default = Plugin.define({
+var createFusionPlugin = (blockDirect = () => false) => Plugin.define({
   id: "opencode-desktop-manager",
   async setup(ctx) {
     const options = parseFusionOptions(ctx.options);
@@ -656,16 +656,26 @@ var github_copilot_fusion_default = Plugin.define({
       once.add(key);
       warn(...args);
     };
-    const router = new FusionRouter({ timeoutMs: options.timeoutMs, skewMs: options.skewMs, log: debug });
-    const state = {};
+    const router = new FusionRouter({
+      timeoutMs: options.timeoutMs,
+      skewMs: options.skewMs,
+      log: debug,
+      // These requests bypass OpenCode's session HTTP hooks. Check for every
+      // attempt, including /meta, /auto, /models and retries.
+      fetchImpl: (input, init) => {
+        if (blockDirect()) return Promise.reject(new Error("Copilot Fusion direct requests are disabled by Provider Proxy"));
+        return globalThis.fetch(input, init);
+      }
+    });
+    const state2 = {};
     const getCreds = async () => {
-      const cached = state.creds;
+      const cached = state2.creds;
       if (cached) {
         const ttl = cached.value ? 3e4 : 5e3;
         if (Date.now() - cached.at < ttl) return cached.value;
       }
       const value = await resolveCopilotCredentials(ctx.integration);
-      state.creds = {
+      state2.creds = {
         value,
         at: Date.now(),
         key: value ? credsKey(value.token, value.baseURL) : void 0
@@ -673,17 +683,17 @@ var github_copilot_fusion_default = Plugin.define({
       return value;
     };
     const getMetaById = async () => {
-      if (state.metaById) return state.metaById;
+      if (state2.metaById) return state2.metaById;
       const creds = await getCreds();
       if (!creds) return void 0;
       const meta = await router.getMeta(creds.baseURL, creds.token);
-      state.metaById = meta?.byId;
-      return state.metaById;
+      state2.metaById = meta?.byId;
+      return state2.metaById;
     };
     const credsAtSetup = await getCreds();
-    if (credsAtSetup) {
+    if (credsAtSetup && !blockDirect()) {
       const meta = await router.getMeta(credsAtSetup.baseURL, credsAtSetup.token);
-      state.metaById = meta?.byId;
+      state2.metaById = meta?.byId;
       if (meta && !meta.fusionOffered) {
         warn(
           "no enabled Fusion (type:fusion) tiers reported by /meta \u2014 this account or organization may not have Fusion enabled (check your plan and org policy). Standard uses classic Auto `balance`; High can fall back to classic Auto `intelligence`."
@@ -695,7 +705,7 @@ var github_copilot_fusion_default = Plugin.define({
     } else {
       debug("github-copilot is not connected yet; connect it (/connect) to enable Fusion routing");
     }
-    const metaById = state.metaById;
+    const metaById = state2.metaById;
     const fusionUnknown = !metaById;
     const tierEnabled = (id) => metaById?.[id] === true;
     const variantSpecs = FUSION_TIERS.filter((spec) => {
@@ -736,9 +746,9 @@ var github_copilot_fusion_default = Plugin.define({
         warn("no enabled models found in provider 'github-copilot' \u2014 is Copilot connected? skipping fusion registration");
         return;
       }
-      state.anchorWire = wireOfAnchor(anchor);
-      debug(`fusion anchor: ${anchor.id} (modelID=${anchor.modelID}, package=${anchor.package}, wire=${state.anchorWire})`);
-      const effortSetting = (effort) => state.anchorWire === "responses" ? { reasoningEffort: effort, reasoningSummary: "auto", include: ["reasoning.encrypted_content"] } : { reasoningEffort: effort };
+      state2.anchorWire = wireOfAnchor(anchor);
+      debug(`fusion anchor: ${anchor.id} (modelID=${anchor.modelID}, package=${anchor.package}, wire=${state2.anchorWire})`);
+      const effortSetting = (effort) => state2.anchorWire === "responses" ? { reasoningEffort: effort, reasoningSummary: "auto", include: ["reasoning.encrypted_content"] } : { reasoningEffort: effort };
       editor.update(provider, MODEL_ID, (model) => {
         const cloned = structuredClone(anchor);
         Object.assign(model, cloned, {
@@ -759,7 +769,7 @@ var github_copilot_fusion_default = Plugin.define({
     await ctx.session.hook(
       "compaction",
       (event) => {
-        router.invalidateSession(event.sessionID, state.creds?.key ?? "");
+        router.invalidateSession(event.sessionID, state2.creds?.key ?? "");
         debug(`compaction: invalidated fusion routes for session ${event.sessionID}`);
       },
       { providerID: PROVIDER_ID }
@@ -781,9 +791,15 @@ var github_copilot_fusion_default = Plugin.define({
     await ctx.session.hook(
       "http.request",
       async (event) => {
+        const isFusion = event.model.providerID === PROVIDER_ID && event.model.id === MODEL_ID;
+        const assertAllowed = () => {
+          if (isFusion && blockDirect()) throw new Error("Copilot Fusion is unavailable while GitHub Copilot uses Provider Proxy; choose another model or disable its proxy");
+        };
+        assertAllowed();
         try {
           if (event.model.providerID !== PROVIDER_ID) return;
           const cloned = await event.request.clone().json().catch(() => void 0);
+          assertAllowed();
           if (typeof cloned !== "object" || cloned === null) {
             debug("copilot: request body was not JSON \u2014 leaving request unchanged");
             return;
@@ -812,6 +828,7 @@ var github_copilot_fusion_default = Plugin.define({
             return;
           }
           const creds = await getCreds();
+          assertAllowed();
           if (!creds) {
             warnOnce(
               "creds-missing",
@@ -820,8 +837,8 @@ var github_copilot_fusion_default = Plugin.define({
             applySanitizedFallback();
             return;
           }
-          const credsK = state.creds?.key ?? credsKey(creds.token, creds.baseURL);
-          if (!state.anchorWire) {
+          const credsK = state2.creds?.key ?? credsKey(creds.token, creds.baseURL);
+          if (!state2.anchorWire) {
             debug("fusion: anchor wire unresolved \u2014 leaving request unchanged");
             applySanitizedFallback();
             return;
@@ -837,7 +854,8 @@ var github_copilot_fusion_default = Plugin.define({
             warnOnce("variant-unknown", `unrecognized variant '${String(event.model.variant)}' \u2014 using 'standard'`);
           }
           const normalized = variant ?? "standard";
-          const metaByIdLazy = state.metaById ?? await getMetaById();
+          const metaByIdLazy = state2.metaById ?? await getMetaById();
+          assertAllowed();
           const resolved = resolveWireTier(normalized, metaByIdLazy);
           if (!resolved) {
             warnOnce(
@@ -853,7 +871,7 @@ var github_copilot_fusion_default = Plugin.define({
             credsKey: credsK,
             sessionID: event.sessionID,
             variant: normalized,
-            wire: state.anchorWire,
+            wire: state2.anchorWire,
             tier: resolved.wire,
             text: prompt.text,
             image: prompt.image,
@@ -861,7 +879,7 @@ var github_copilot_fusion_default = Plugin.define({
           });
           if (!result.ok) {
             if (result.code === "http_401" || result.code === "http_403") {
-              state.creds = void 0;
+              state2.creds = void 0;
             }
             warnOnce(`route-fallback-${result.code ?? "unknown"}`, `fusion route unavailable (${result.reason}) \u2014 using the anchor model for this turn`);
             applySanitizedFallback();
@@ -882,16 +900,20 @@ var github_copilot_fusion_default = Plugin.define({
           event.request = rewritten.request;
           debug(`fusion: ${normalized} -> ${entry.modelId}${resolved.degraded ? " (degraded: classic Auto tier)" : ""}`);
         } catch (error) {
+          assertAllowed();
           warnOnce(
             "unexpected-fusion-error",
             `unexpected error in fusion routing \u2014 using the anchor model for this turn: ${error instanceof Error ? error.message : String(error)}`
           );
+        } finally {
+          assertAllowed();
         }
       },
       { providerID: PROVIDER_ID }
     );
   }
 });
+var github_copilot_fusion_default = createFusionPlugin();
 
 // src/github-copilot-usage/rpc.ts
 import { Rpc } from "@opencode/plugin/rpc";
@@ -1358,8 +1380,8 @@ var RequestDiagnosticsService = class {
       const unsubHttpReq = await this.ctx.session.hook("http.request", async (event) => {
         this.observe(() => {
           if (!this.isValidIdentity(event.sessionID, event.model, event.kind)) return;
-          const request = event.request;
-          if (!request || typeof request !== "object") return;
+          const request3 = event.request;
+          if (!request3 || typeof request3 !== "object") return;
           const candidates = (this.recordsBySession.get(event.sessionID) ?? []).filter(
             (candidate) => candidate.status === "pending" && !this.requestAssociatedRecords.has(candidate) && candidate.kind === event.kind && candidate.model.provider === event.model.providerID && candidate.model.id === event.model.id
           );
@@ -1370,7 +1392,7 @@ var RequestDiagnosticsService = class {
           this.requestAssociatedRecords.add(record2);
           let requestSize;
           try {
-            const value = request.headers?.get("content-length");
+            const value = request3.headers?.get("content-length");
             if (value) {
               const parsed = Number(value);
               if (Number.isFinite(parsed) && parsed >= 0) requestSize = parsed;
@@ -1379,7 +1401,7 @@ var RequestDiagnosticsService = class {
           }
           record2.http = {
             ...record2.http,
-            ...typeof request.method === "string" ? { method: request.method } : {},
+            ...typeof request3.method === "string" ? { method: request3.method } : {},
             // Deliberately omit the raw URL: query strings and path segments can contain secrets.
             ...requestSize !== void 0 ? { requestSize } : {}
           };
@@ -1391,7 +1413,7 @@ var RequestDiagnosticsService = class {
           attempt.status = "pending";
           attempt.startTime ??= Date.now();
           attempt.http = { ...record2.http };
-          this.recordByRequest.set(request, { record: record2, attempt });
+          this.recordByRequest.set(request3, { record: record2, attempt });
         });
       });
       if (unsubHttpReq) unsubs.push(unsubHttpReq);
@@ -2364,7 +2386,7 @@ function createWorkBuddyOAuthRegistration(environment = {
   domain: "www.codebuddy.cn"
 }, dependencies = {}) {
   const serverUrl = requireHttpsOrigin(environment.serverUrl);
-  const request = dependencies.fetch ?? globalThis.fetch.bind(globalThis);
+  const request3 = dependencies.fetch ?? globalThis.fetch.bind(globalThis);
   const now = dependencies.now ?? Date.now;
   const wait = dependencies.wait ?? delay;
   const authWindowMs = dependencies.authWindowMs ?? AUTH_WINDOW_MS;
@@ -2391,7 +2413,7 @@ function createWorkBuddyOAuthRegistration(environment = {
       const expiresAt = now() + authWindowMs;
       const signal = AbortSignal.timeout(authWindowMs);
       const params = new URLSearchParams({ platform: PLATFORM, ioa: "1" });
-      const stateResponse = await request(`${serverUrl}/v2/plugin/auth/state?${params}`, {
+      const stateResponse = await request3(`${serverUrl}/v2/plugin/auth/state?${params}`, {
         method: "POST",
         headers: {
           Accept: "application/json",
@@ -2404,10 +2426,10 @@ function createWorkBuddyOAuthRegistration(environment = {
         signal
       });
       const stateBody = await responseJson(stateResponse);
-      const state = stateBody?.code === 0 && typeof stateBody.data?.state === "string" ? stateBody.data.state : "";
-      if (!state || state.length > 2048) throw new Error("WorkBuddy did not return a valid authorization state");
+      const state2 = stateBody?.code === 0 && typeof stateBody.data?.state === "string" ? stateBody.data.state : "";
+      if (!state2 || state2.length > 2048) throw new Error("WorkBuddy did not return a valid authorization state");
       const fallbackUrl = new URL("/login", serverUrl);
-      fallbackUrl.search = new URLSearchParams({ platform: PLATFORM, state, ioa: "1" }).toString();
+      fallbackUrl.search = new URLSearchParams({ platform: PLATFORM, state: state2, ioa: "1" }).toString();
       const loginUrl = typeof stateBody.data.authUrl === "string" && stateBody.data.authUrl ? stateBody.data.authUrl : fallbackUrl.href;
       let parsedLoginUrl;
       try {
@@ -2427,8 +2449,8 @@ function createWorkBuddyOAuthRegistration(environment = {
             if (signal.aborted || now() >= expiresAt) break;
             try {
               const tokenUrl = new URL("/v2/plugin/auth/token", serverUrl);
-              tokenUrl.searchParams.set("state", state);
-              const tokenResponse = await request(tokenUrl.href, {
+              tokenUrl.searchParams.set("state", state2);
+              const tokenResponse = await request3(tokenUrl.href, {
                 method: "GET",
                 headers: {
                   Accept: "application/json",
@@ -2460,7 +2482,7 @@ function createWorkBuddyOAuthRegistration(environment = {
     },
     async refresh(credential) {
       if (!credential.refresh) throw new Error("WorkBuddy refresh credential is missing");
-      const response = await request(`${serverUrl}/v2/plugin/auth/token/refresh`, {
+      const response = await request3(`${serverUrl}/v2/plugin/auth/token/refresh`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -2792,8 +2814,8 @@ async function setupWorkBuddyProviders(ctx, environment = {
     }
     return [...found.values()];
   }
-  function isTarget(request) {
-    const url = new URL(request.url);
+  function isTarget(request3) {
+    const url = new URL(request3.url);
     return url.origin === server.origin && url.pathname === CONFIG.chatCompletionsPath && !url.search && !url.hash;
   }
   async function ensureHooks(id) {
@@ -2945,6 +2967,421 @@ async function setupWorkBuddyProviders(ctx, environment = {
   };
 }
 
+// src/provider-proxy/rpc.ts
+import { Rpc as Rpc4 } from "@opencode/plugin/rpc";
+var testResult = {
+  type: "object",
+  properties: { ok: { type: "boolean" }, at: { type: "number" }, message: { type: "string" } },
+  required: ["ok", "at", "message"],
+  additionalProperties: false
+};
+var state = {
+  type: "object",
+  properties: {
+    recoveryRequired: { type: "boolean" },
+    providersUnavailable: { type: "boolean" },
+    proxyUrl: { type: "string" },
+    selectedProviders: { type: "array", items: { type: "string" } },
+    providers: { type: "array", items: {
+      type: "object",
+      properties: { id: { type: "string" }, name: { type: "string" }, available: { type: "boolean" } },
+      required: ["id", "name", "available"],
+      additionalProperties: false
+    } },
+    testing: { type: "boolean" },
+    lastTest: { anyOf: [testResult, { type: "null" }] }
+  },
+  required: ["recoveryRequired", "providersUnavailable", "proxyUrl", "selectedProviders", "providers", "testing", "lastTest"],
+  additionalProperties: false
+};
+var ProviderProxyRpc = Rpc4.define({
+  id: "provider-proxy",
+  events: {},
+  methods: {
+    getState: { input: { type: "object", properties: {}, additionalProperties: false }, output: state },
+    configure: { input: {
+      type: "object",
+      properties: { proxyUrl: { type: "string" }, selectedProviders: { type: "array", items: { type: "string" } } },
+      required: ["proxyUrl", "selectedProviders"],
+      additionalProperties: false
+    }, output: state },
+    reset: { input: {
+      type: "object",
+      properties: { confirm: { const: true } },
+      required: ["confirm"],
+      additionalProperties: false
+    }, output: state },
+    testConnection: { input: {
+      type: "object",
+      properties: { providerID: { type: "string" } },
+      required: ["providerID"],
+      additionalProperties: false
+    }, output: testResult }
+  }
+});
+
+// src/provider-proxy/relay.ts
+import * as http from "node:http";
+import * as https from "node:https";
+import * as tls from "node:tls";
+import { randomBytes } from "node:crypto";
+var TIMEOUT = 15e3;
+var INTERNAL_HEADERS = ["x-provider-proxy-token", "x-provider-proxy-provider", "x-provider-proxy-target"];
+function parseProxyUrl(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("Invalid proxy URL");
+  }
+  if (url.protocol !== "http:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+    throw new Error("Proxy URL must be an HTTP origin without credentials, path, query or fragment");
+  }
+  return url;
+}
+function parseTarget(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("Provider base URL is unavailable");
+  }
+  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || /%(?:2f|5c|2e)/i.test(url.pathname)) {
+    throw new Error("Provider base URL must be HTTPS without credentials, query or fragment");
+  }
+  return url;
+}
+function connectTunnel(proxy, target, timeout = TIMEOUT, signal) {
+  return new Promise((resolve, reject) => {
+    const port = target.port || "443";
+    const authority = `${target.hostname.includes(":") && !target.hostname.startsWith("[") ? `[${target.hostname}]` : target.hostname}:${port}`;
+    let settled = false;
+    let socket;
+    const timer = setTimeout(() => fail(new Error("timeout")), timeout);
+    const fail = (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      request3.destroy();
+      socket?.destroy();
+      reject(error);
+    };
+    const request3 = http.request({ hostname: proxy.hostname, port: proxy.port || 80, method: "CONNECT", path: authority, headers: { host: authority }, agent: false });
+    const abort = () => fail(new Error("aborted"));
+    signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) {
+      abort();
+      return;
+    }
+    request3.once("error", fail);
+    request3.once("connect", (response, raw, head) => {
+      socket = raw;
+      if (response.statusCode !== 200 || head.length) return fail(new Error("CONNECT rejected"));
+      const secure = tls.connect({ socket: raw, servername: target.hostname.replace(/^\[|\]$/g, "") });
+      socket = secure;
+      secure.once("error", fail);
+      secure.once("secureConnect", () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", abort);
+        secure.removeListener("error", fail);
+        resolve(secure);
+      });
+    });
+    request3.end();
+  });
+}
+var ProviderProxyRelay = class {
+  server = http.createServer((req, res) => void this.handle(req, res));
+  routes = /* @__PURE__ */ new Map();
+  sockets = /* @__PURE__ */ new Set();
+  port = 0;
+  proxy;
+  selected;
+  constructor(proxy, selected) {
+    this.proxy = proxy;
+    this.selected = selected;
+    this.server.on("connection", (socket) => {
+      this.sockets.add(socket);
+      socket.once("close", () => this.sockets.delete(socket));
+    });
+  }
+  async start() {
+    await new Promise((resolve, reject) => {
+      this.server.once("error", reject);
+      this.server.listen(0, "127.0.0.1", () => {
+        this.server.removeListener("error", reject);
+        resolve();
+      });
+    });
+    const address = this.server.address();
+    if (!address || typeof address === "string") throw new Error("Relay failed to start");
+    this.port = address.port;
+  }
+  register(providerID, value) {
+    const target = parseTarget(value);
+    const id = randomBytes(24).toString("base64url");
+    const token = randomBytes(32).toString("base64url");
+    for (const [key, route] of this.routes) if (Date.now() - route.created > 60 * 6e4) this.routes.delete(key);
+    while (this.routes.size >= 4096) this.routes.delete(this.routes.keys().next().value);
+    this.routes.set(id, { providerID, target, token, created: Date.now() });
+    return {
+      baseURL: `http://127.0.0.1:${this.port}/r/${id}${target.pathname}`,
+      headers: { "x-provider-proxy-token": token, "x-provider-proxy-provider": providerID, "x-provider-proxy-target": Buffer.from(target.origin + target.pathname).toString("base64url") }
+    };
+  }
+  blockedURL() {
+    return `http://127.0.0.1:${this.port}/blocked`;
+  }
+  async close() {
+    this.routes.clear();
+    for (const socket of this.sockets) socket.destroy();
+    await new Promise((resolve) => this.server.close(() => resolve()));
+  }
+  async handle(req, res) {
+    const fail = (status) => {
+      if (!res.headersSent) res.writeHead(status);
+      res.end();
+    };
+    if (req.headers.host !== `127.0.0.1:${this.port}` || !req.url?.startsWith("/r/")) return fail(403);
+    const match = /^\/r\/([A-Za-z0-9_-]+)(\/[^?]*)(\?.*)?$/.exec(req.url);
+    if (!match || /%(?:25|2f|5c|2e|3f|23)/i.test(match[2]) || /(?:^|\/)\.{1,2}(?:\/|$)/.test(match[2]) || match[2].includes("\\")) return fail(403);
+    const route = this.routes.get(match[1]);
+    if (!route || Date.now() - route.created > 60 * 6e4 || !this.selected(route.providerID) || req.headers[INTERNAL_HEADERS[0]] !== route.token || req.headers[INTERNAL_HEADERS[1]] !== route.providerID || req.headers[INTERNAL_HEADERS[2]] !== Buffer.from(route.target.origin + route.target.pathname).toString("base64url")) return fail(403);
+    const base = route.target.pathname.replace(/\/$/, "");
+    if (base && match[2] !== base && !match[2].startsWith(base + "/")) return fail(403);
+    let secure;
+    const abort = new AbortController();
+    const cancel = () => abort.abort();
+    req.once("aborted", cancel);
+    res.once("close", cancel);
+    try {
+      secure = await connectTunnel(this.proxy(), route.target, TIMEOUT, abort.signal);
+    } catch (error) {
+      if (res.destroyed) return;
+      return fail(error instanceof Error && error.message === "timeout" ? 504 : 502);
+    } finally {
+      req.removeListener("aborted", cancel);
+      res.removeListener("close", cancel);
+    }
+    if (req.destroyed || res.destroyed) {
+      secure.destroy();
+      return;
+    }
+    const headers = { ...req.headers };
+    for (const name of [...INTERNAL_HEADERS, "host", "proxy-authorization", "proxy-connection", "connection", "transfer-encoding"]) delete headers[name];
+    headers.host = route.target.host;
+    const agent = new https.Agent({ keepAlive: false });
+    agent.createConnection = () => secure;
+    const upstream = https.request({ hostname: route.target.hostname, port: route.target.port || 443, method: req.method, path: match[2] + (match[3] || ""), headers, agent }, (response) => {
+      const responseHeaders = { ...response.headers };
+      if (response.statusCode && response.statusCode >= 300 && response.statusCode < 400) delete responseHeaders.location;
+      delete responseHeaders.connection;
+      res.writeHead(response.statusCode || 502, responseHeaders);
+      response.pipe(res);
+      response.once("error", () => res.destroy());
+    });
+    upstream.once("error", () => {
+      agent.destroy();
+      if (!res.destroyed) fail(502);
+    });
+    req.once("aborted", () => upstream.destroy());
+    res.once("close", () => {
+      if (!res.writableFinished) upstream.destroy();
+      agent.destroy();
+    });
+    req.pipe(upstream);
+  }
+};
+
+// src/provider-proxy/service.ts
+var DEFAULT_PROXY_URL = "http://proxy.emea.ibm.com:8080";
+var STORAGE_KEY2 = "provider-proxy/config";
+function validate2(input) {
+  if (!input || typeof input.proxyUrl !== "string" || !Array.isArray(input.selectedProviders) || input.selectedProviders.some((id) => typeof id !== "string" || !id || id.length > 256) || input.selectedProviders.length > 512) {
+    throw new Error("Invalid provider proxy configuration");
+  }
+  const url = parseProxyUrl(input.proxyUrl);
+  return { proxyUrl: url.origin, selectedProviders: [...new Set(input.selectedProviders)] };
+}
+var ProviderProxyService = class {
+  ctx;
+  config = { proxyUrl: DEFAULT_PROXY_URL, selectedProviders: [] };
+  hooks = /* @__PURE__ */ new Map();
+  guards = [];
+  configError = false;
+  targets = /* @__PURE__ */ new Map();
+  testing = false;
+  lastTest = null;
+  relay = new ProviderProxyRelay(() => parseProxyUrl(this.config.proxyUrl), (id) => this.config.selectedProviders.includes(id));
+  pending = Promise.resolve();
+  constructor(ctx) {
+    this.ctx = ctx;
+  }
+  // Fusion's /meta, /models and /auto calls do not pass through session hooks.
+  blocksFusionDirect() {
+    return this.configError || this.config.selectedProviders.includes("github-copilot");
+  }
+  async setup() {
+    try {
+      const saved = await this.ctx.storage.get(STORAGE_KEY2);
+      if (saved !== void 0) this.config = validate2(saved);
+    } catch {
+      this.configError = true;
+      console.error("[provider-proxy] Saved configuration is invalid or unavailable. Explicit recovery is required before sending model requests.");
+    }
+    await this.relay.start();
+    try {
+      this.guards.push(await this.ctx.session.hook("model.request", (event) => {
+        if (this.configError) event.baseURL = this.relay.blockedURL();
+      }));
+      this.guards.push(await this.ctx.session.hook("http.request", () => {
+        if (this.configError) throw new Error("Provider Proxy settings are invalid or unavailable; explicit recovery is required");
+      }));
+      this.guards.push(await this.ctx.session.hook("experimental.ws.handshake", (event) => {
+        if (this.configError) event.url = this.relay.blockedURL().replace(/^http:/, "ws:");
+      }));
+      await this.addHooks(this.config.selectedProviders);
+    } catch (error) {
+      await this.dispose();
+      throw error;
+    }
+    return () => this.dispose();
+  }
+  async dispose() {
+    const hooks = [...this.hooks.values()].flat().concat(this.guards);
+    this.hooks.clear();
+    this.guards = [];
+    for (const hook of hooks) await hook.dispose().catch(() => {
+    });
+    this.targets.clear();
+    await this.relay.close();
+  }
+  async addHooks(ids) {
+    for (const id of ids) {
+      if (this.hooks.has(id)) continue;
+      const hook = await this.ctx.session.hook("model.request", (event) => {
+        if (!this.config.selectedProviders.includes(id) || event.model.providerID !== id) return;
+        const base = event.baseURL;
+        if (!base) {
+          event.baseURL = this.relay.blockedURL();
+          this.targets.delete(id);
+          return;
+        }
+        let route;
+        try {
+          route = this.relay.register(id, base);
+        } catch {
+          event.baseURL = this.relay.blockedURL();
+          this.targets.delete(id);
+          return;
+        }
+        this.targets.set(id, base);
+        event.baseURL = route.baseURL;
+        for (const key of Object.keys(event.headers)) if (key.toLowerCase().startsWith("x-provider-proxy-")) delete event.headers[key];
+        Object.assign(event.headers, route.headers);
+      }, { providerID: id });
+      try {
+        const ws = await this.ctx.session.hook("experimental.ws.handshake", (event) => {
+          if (this.config.selectedProviders.includes(id) && event.model.providerID === id) {
+            event.url = this.relay.blockedURL().replace(/^http:/, "ws:");
+          }
+        }, { providerID: id });
+        this.hooks.set(id, [hook, ws]);
+      } catch (error) {
+        await hook.dispose().catch(() => {
+        });
+        throw error;
+      }
+    }
+  }
+  async getState() {
+    let providers = [];
+    let providersUnavailable = false;
+    try {
+      const [result, models] = await Promise.all([this.ctx.provider.list(), this.ctx.model.list({ types: ["chat"] })]);
+      const active = new Set(models.data.filter((model) => model.enabled !== false).map((model) => model.providerID));
+      providers = result.data.filter((provider) => provider.activation !== "disabled" && active.has(provider.id)).map((provider) => ({ id: provider.id, name: provider.name, available: true }));
+    } catch {
+      providersUnavailable = true;
+    }
+    return { ...this.config, selectedProviders: [...this.config.selectedProviders], providers, providersUnavailable, recoveryRequired: this.configError, testing: this.testing, lastTest: this.lastTest };
+  }
+  configure(input) {
+    const operation = this.pending.then(async () => {
+      if (this.configError) throw new Error("Provider Proxy settings require explicit recovery before saving");
+      const next = validate2(input);
+      const added = [];
+      try {
+        for (const id of next.selectedProviders) if (!this.hooks.has(id)) {
+          await this.addHooks([id]);
+          added.push(id);
+        }
+        await this.ctx.storage.set(STORAGE_KEY2, { proxyUrl: next.proxyUrl, selectedProviders: next.selectedProviders });
+      } catch (error) {
+        for (const id of added) {
+          for (const hook of this.hooks.get(id) ?? []) await hook.dispose().catch(() => {
+          });
+          this.hooks.delete(id);
+        }
+        throw error;
+      }
+      this.config = next;
+      for (const [id, hooks] of this.hooks) {
+        if (!next.selectedProviders.includes(id)) {
+          this.hooks.delete(id);
+          this.targets.delete(id);
+          for (const hook of hooks) await hook.dispose().catch(() => {
+          });
+        }
+      }
+      this.lastTest = null;
+      return this.getState();
+    });
+    this.pending = operation.catch(() => {
+    });
+    return operation;
+  }
+  reset(input) {
+    const operation = this.pending.then(async () => {
+      if (!this.configError) throw new Error("Provider Proxy recovery is not required");
+      if (!input || input.confirm !== true) throw new Error("Provider Proxy reset requires confirmation");
+      const next = { proxyUrl: DEFAULT_PROXY_URL, selectedProviders: [] };
+      await this.ctx.storage.set(STORAGE_KEY2, next);
+      this.config = next;
+      this.targets.clear();
+      this.lastTest = null;
+      this.configError = false;
+      return this.getState();
+    });
+    this.pending = operation.catch(() => {
+    });
+    return operation;
+  }
+  async testConnection(input) {
+    if (this.configError) return { ok: false, at: Date.now(), message: "Provider Proxy settings require explicit recovery before testing." };
+    if (this.testing) return { ok: false, at: Date.now(), message: "A connection test is already running." };
+    this.testing = true;
+    try {
+      const target = this.targets.get(input.providerID);
+      if (!this.config.selectedProviders.includes(input.providerID) || !target) {
+        return this.lastTest = { ok: false, at: Date.now(), message: "Select a provider and make a request to discover its HTTPS base URL before testing." };
+      }
+      try {
+        const socket = await connectTunnel(parseProxyUrl(this.config.proxyUrl), parseTarget(target));
+        socket.destroy();
+        return this.lastTest = { ok: true, at: Date.now(), message: "Proxy CONNECT and TLS handshake succeeded; no API request was sent." };
+      } catch {
+        return this.lastTest = { ok: false, at: Date.now(), message: "Proxy CONNECT or TLS handshake failed." };
+      }
+    } finally {
+      this.testing = false;
+    }
+  }
+};
+
 // src/index.ts
 var index_default = Plugin2.define({
   id: github_copilot_fusion_default.id,
@@ -2963,14 +3400,23 @@ var index_default = Plugin2.define({
     });
     const teardownAuth = await setupWorkBuddyAuth(ctx);
     const teardownProviders = await setupWorkBuddyProviders(ctx);
+    const providerProxy = new ProviderProxyService(ctx);
+    const teardownProviderProxy = await providerProxy.setup();
+    await ctx.rpc.register(ProviderProxyRpc, {
+      getState: async () => providerProxy.getState(),
+      configure: async (input) => providerProxy.configure(input),
+      reset: async (input) => providerProxy.reset(input),
+      testConnection: async (input) => providerProxy.testConnection(input)
+    });
     const workbuddy = new WorkBuddyService(ctx);
     await ctx.rpc.register(WorkBuddyRpc, {
       get: async (input) => workbuddy.get(input),
       checkinAll: async () => workbuddy.checkinAll()
     });
-    const fusionTeardown = await github_copilot_fusion_default.setup(ctx);
+    const fusionTeardown = await createFusionPlugin(() => providerProxy.blocksFusionDirect()).setup(ctx);
     return async () => {
       await teardownHooks?.();
+      await teardownProviderProxy();
       await teardownProviders?.();
       await teardownAuth?.();
       if (typeof fusionTeardown === "function") {

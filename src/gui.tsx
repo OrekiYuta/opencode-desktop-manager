@@ -41,6 +41,8 @@ import { WorkBuddyDialog } from "./workbuddy/dialog"
 import { newWindowHandoff, newWindowMessages, setupNewWindow } from "./new-window"
 import { setupNewWindowMain } from "./new-window/main"
 import workbuddyCss from "./workbuddy/workbuddy.css?inline"
+import providerProxyCss from "./provider-proxy/provider-proxy.css?inline"
+import { setupProviderProxy } from "./provider-proxy/ui"
 
 const PAGE_SIZE = 100
 
@@ -188,10 +190,12 @@ const definition = Plugin.define({
     ctx.add(Style, rightPhraseCss)
     ctx.add(Style, diagnosticsCss)
     ctx.add(Style, workbuddyCss)
+    ctx.add(Style, providerProxyCss)
     setupNewWindow(ctx)
 
     setupModelTester(ctx)
     setupRightPhrase(ctx)
+    setupProviderProxy(ctx)
 
     const builtinServer = () => ctx.servers.list().map((id) => ctx.servers.get(id)).find((server) => server?.builtin)
     const pinned = () => ctx.stores.state.value.pinned

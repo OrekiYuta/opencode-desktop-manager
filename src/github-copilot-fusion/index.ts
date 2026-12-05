@@ -41,7 +41,7 @@ const PROVIDER_ID = "github-copilot"
 const MODEL_ID = "fusion"
 const PREFERRED_ANCHORS = ["gpt-6-luna", "gpt-6.1-sol", "gpt-6-terra", "gpt-6-astra", "gpt-6-sol", "gpt-5.4", "gpt-5.3-codex"]
 
-export default Plugin.define({
+export const createFusionPlugin = (blockDirect: () => boolean = () => false) => Plugin.define({
   id: "opencode-desktop-manager",
   async setup(ctx) {
     const options = parseFusionOptions(ctx.options)
@@ -56,7 +56,15 @@ export default Plugin.define({
       warn(...args)
     }
 
-    const router = new FusionRouter({ timeoutMs: options.timeoutMs, skewMs: options.skewMs, log: debug })
+    const router = new FusionRouter({
+      timeoutMs: options.timeoutMs, skewMs: options.skewMs, log: debug,
+      // These requests bypass OpenCode's session HTTP hooks. Check for every
+      // attempt, including /meta, /auto, /models and retries.
+      fetchImpl: (input, init) => {
+        if (blockDirect()) return Promise.reject(new Error("Copilot Fusion direct requests are disabled by Provider Proxy"))
+        return globalThis.fetch(input, init)
+      },
+    })
     const state: {
       anchorWire?: Wire
       metaById?: TierAvailability["byId"]
@@ -92,7 +100,7 @@ export default Plugin.define({
 
     // ---- 1) Discover fusion tier availability (never fatal) ----
     const credsAtSetup = await getCreds()
-    if (credsAtSetup) {
+    if (credsAtSetup && !blockDirect()) {
       const meta = await router.getMeta(credsAtSetup.baseURL, credsAtSetup.token)
       state.metaById = meta?.byId
       if (meta && !meta.fusionOffered) {
@@ -214,10 +222,16 @@ export default Plugin.define({
     await ctx.session.hook(
       "http.request",
       async (event) => {
+        const isFusion = event.model.providerID === PROVIDER_ID && event.model.id === MODEL_ID
+        const assertAllowed = () => {
+          if (isFusion && blockDirect()) throw new Error("Copilot Fusion is unavailable while GitHub Copilot uses Provider Proxy; choose another model or disable its proxy")
+        }
+        assertAllowed()
         try {
           if (event.model.providerID !== PROVIDER_ID) return
 
           const cloned = await event.request.clone().json().catch(() => undefined)
+          assertAllowed()
           if (typeof cloned !== "object" || cloned === null) {
             debug("copilot: request body was not JSON — leaving request unchanged")
             return
@@ -255,6 +269,7 @@ export default Plugin.define({
           }
 
           const creds = await getCreds()
+          assertAllowed()
           if (!creds) {
             warnOnce(
               "creds-missing",
@@ -283,6 +298,7 @@ export default Plugin.define({
           const normalized = variant ?? "standard"
 
           const metaByIdLazy = state.metaById ?? (await getMetaById())
+          assertAllowed()
           const resolved = resolveWireTier(normalized, metaByIdLazy)
           if (!resolved) {
             warnOnce(
@@ -328,14 +344,21 @@ export default Plugin.define({
           event.request = rewritten.request
           debug(`fusion: ${normalized} -> ${entry.modelId}${resolved.degraded ? " (degraded: classic Auto tier)" : ""}`)
         } catch (error) {
+          assertAllowed()
           // Last-resort: never abort the turn in the plugin's name.
           warnOnce(
             "unexpected-fusion-error",
             `unexpected error in fusion routing — using the anchor model for this turn: ${error instanceof Error ? error.message : String(error)}`,
           )
+        } finally {
+          // Selection can change while parsing, resolving credentials or routing.
+          // Do not continue with a request constructed before that change.
+          assertAllowed()
         }
       },
       { providerID: PROVIDER_ID },
     )
   },
 })
+
+export default createFusionPlugin()
