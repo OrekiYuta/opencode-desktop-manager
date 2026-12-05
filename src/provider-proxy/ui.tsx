@@ -60,7 +60,6 @@ function ProviderProxyDialog(props: { ctx: ProviderProxyContext; dialog: DialogH
   const [selectedModels, setSelectedModels] = createSignal<string[]>([])
   const [modelResults, setModelResults] = createSignal<ProviderProxyModelTestResult[]>([])
   const [modelTesting, setModelTesting] = createSignal(false)
-  const [modelCostAcknowledged, setModelCostAcknowledged] = createSignal(false)
   const [error, setError] = createSignal("")
   const [notice, setNotice] = createSignal("")
   const [urlError, setUrlError] = createSignal(false)
@@ -107,7 +106,6 @@ function ProviderProxyDialog(props: { ctx: ProviderProxyContext; dialog: DialogH
     setModelProviderID("")
     setSelectedModels([])
     setModelResults([])
-    setModelCostAcknowledged(false)
   }
 
   function validProxyUrl(value: string) {
@@ -181,13 +179,12 @@ function ProviderProxyDialog(props: { ctx: ProviderProxyContext; dialog: DialogH
       return [...current, modelID]
     })
     setModelResults([])
-    setModelCostAcknowledged(false)
     setNotice("")
   }
 
   async function testModels(providerID: string) {
     const modelIDs = selectedModels()
-    if (providerID !== modelProviderID() || modelIDs.length < 1 || modelIDs.length > 10 || !modelCostAcknowledged()) return
+    if (providerID !== modelProviderID() || modelIDs.length < 1 || modelIDs.length > 10) return
     setModelTesting(true)
     setModelResults([])
     setError("")
@@ -366,7 +363,7 @@ function ProviderProxyDialog(props: { ctx: ProviderProxyContext; dialog: DialogH
                     <Show when={modelProviderID() === provider.id && provider.available}>
                       <div class="provider-proxy-model-panel" role="group" aria-labelledby={`provider-proxy-models-${provider.id}`}>
                         <h3 id={`provider-proxy-models-${provider.id}`}>Choose models to test</h3>
-                        <p class="provider-proxy-help">Connection succeeded. Select up to 10 chat models. Each selected model gets one request with a fixed test prompt in a temporary session; provider charges may apply.</p>
+                        <p class="provider-proxy-help">Connection succeeded. Select up to 10 chat models. Each selected model gets one request with a fixed test prompt in a temporary session.</p>
                         <Show when={(modelProvider()?.models.length ?? 0) > 0} fallback={<p class="provider-proxy-empty">No chat models are available for this provider.</p>}>
                           <div class="provider-proxy-model-list" role="group" aria-label={`${provider.name} models`}>
                             <For each={modelProvider()?.models ?? []}>{(model) => {
@@ -387,13 +384,12 @@ function ProviderProxyDialog(props: { ctx: ProviderProxyContext; dialog: DialogH
                           </div>
                         </Show>
                         <p class="provider-proxy-model-count">{selectedModels().length} of 10 models selected</p>
-                        <label class="provider-proxy-cost-confirm">
-                          <input type="checkbox" checked={modelCostAcknowledged()} disabled={busy() || selectedModels().length === 0} onChange={(event) => setModelCostAcknowledged(event.currentTarget.checked)} />
-                          I understand model tests send requests and may incur charges.
-                        </label>
-                        <ui.Button variant="contrast" size="small" busy={modelTesting()} disabled={busy() || selectedModels().length === 0 || !modelCostAcknowledged()} onClick={() => void testModels(provider.id)}>
-                          Test selected models
-                        </ui.Button>
+                        <div class="provider-proxy-model-test-action">
+                          <ui.Button variant="contrast" size="small" busy={modelTesting()} disabled={busy() || selectedModels().length === 0} onClick={() => void testModels(provider.id)}>
+                            Test selected models
+                          </ui.Button>
+                          <span class="provider-proxy-model-cost-note">Model tests send requests and may incur charges.</span>
+                        </div>
                       </div>
                     </Show>
                   </div>
