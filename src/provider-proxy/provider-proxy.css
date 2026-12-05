@@ -143,8 +143,6 @@
 .provider-proxy-list {
   display: flex;
   flex-direction: column;
-  overflow: auto;
-  max-height: min(16rem, 38vh);
   border: 1px solid var(--pp-border);
   border-radius: 0.55rem;
 }
@@ -239,8 +237,6 @@
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-height: min(15rem, 34vh);
-  overflow: auto;
   border: 1px solid var(--pp-border);
   border-radius: 0.45rem;
   background: var(--pp-base);
