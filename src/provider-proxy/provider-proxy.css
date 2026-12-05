@@ -6,7 +6,7 @@
 
 [data-component="dialog-v2"][data-size="x-large"]:has(.provider-proxy-container) > [data-slot="dialog-container"] {
   --dialog-height: calc(100vh - 32px);
-  width: min(calc(100vw - 32px), max(70vw, 600px));
+  width: min(80vw, 1440px);
   height: var(--dialog-height);
   max-width: calc(100vw - 32px);
   max-height: calc(100vh - 32px);
@@ -40,6 +40,121 @@
   min-width: 0;
   padding: 0.25rem 0;
   color: var(--pp-text);
+}
+
+.provider-proxy-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
+  min-width: 0;
+  border: 1px solid var(--pp-border);
+  border-radius: 0.7rem;
+  background: var(--pp-base);
+}
+
+.provider-proxy-column {
+  min-width: 0;
+  padding: 1rem 1.1rem;
+}
+
+.provider-proxy-connection-column { container-type: inline-size; }
+
+.provider-proxy-column + .provider-proxy-column {
+  border-left: 1px solid var(--pp-border);
+}
+
+.provider-proxy-column-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin-bottom: 0.9rem;
+}
+
+.provider-proxy-column-heading > div { min-width: 0; }
+
+.provider-proxy-step-number {
+  display: grid;
+  width: 1.8rem;
+  height: 1.8rem;
+  flex: none;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--pp-focus) 35%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--pp-focus) 10%, transparent);
+  color: var(--pp-text);
+  font-size: 0.73rem;
+  font-weight: 700;
+}
+
+.provider-proxy-column-heading h2 {
+  margin: 0;
+  color: var(--pp-text);
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.provider-proxy-column-heading p {
+  margin: 0.15rem 0 0;
+  color: var(--pp-weak);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.provider-proxy-step-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-bottom: 0.7rem;
+  padding: 0.8rem;
+  border: 1px solid var(--pp-border);
+  border-radius: 0.6rem;
+  background: var(--pp-surface);
+}
+
+.provider-proxy-step-card:last-child { margin-bottom: 0; }
+
+.provider-proxy-step-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--pp-text);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.provider-proxy-step-title > span {
+  display: grid;
+  width: 1.35rem;
+  height: 1.35rem;
+  flex: none;
+  place-items: center;
+  border-radius: 0.4rem;
+  background: color-mix(in srgb, var(--pp-focus) 9%, transparent);
+  color: var(--pp-text);
+  font-size: 0.7rem;
+}
+
+.provider-proxy-test-heading { margin-top: 0.15rem; }
+
+.provider-proxy-test-heading + .provider-proxy-help { margin-top: -0.35rem; }
+
+.provider-proxy-model-column {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  background: color-mix(in srgb, var(--pp-focus) 3%, transparent);
+}
+
+.provider-proxy-model-column .provider-proxy-column-heading { margin-bottom: 0; }
+
+.provider-proxy-model-placeholder {
+  margin: 0;
+  padding: 1rem;
+  border: 1px dashed var(--pp-border);
+  border-radius: 0.55rem;
+  color: var(--pp-weak);
+  font-size: 0.82rem;
+  line-height: 1.5;
 }
 
 .provider-proxy-scope {
@@ -215,11 +330,10 @@
 .provider-proxy-model-panel {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
+  min-width: 0;
   gap: 0.65rem;
-  padding: 0.85rem 0.9rem 1rem;
-  border-top: 1px solid var(--pp-border);
-  background: color-mix(in srgb, var(--pp-focus) 4%, transparent);
+  padding: 0;
 }
 
 .provider-proxy-model-panel h3 {
@@ -234,29 +348,32 @@
 }
 
 .provider-proxy-model-list {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 0.4rem;
   width: 100%;
+}
+
+.provider-proxy-model-item {
+  min-width: 0;
   border: 1px solid var(--pp-border);
   border-radius: 0.45rem;
   background: var(--pp-base);
 }
 
-.provider-proxy-model-item {
-  border-bottom: 1px solid var(--pp-border);
-}
-
-.provider-proxy-model-item:last-child {
-  border-bottom: 0;
+.provider-proxy-model-item.is-selected {
+  border-color: color-mix(in srgb, var(--pp-focus) 55%, var(--pp-border));
+  background: color-mix(in srgb, var(--pp-focus) 6%, var(--pp-base));
 }
 
 .provider-proxy-model-choice {
   display: grid;
-  grid-template-columns: 1.1rem minmax(0, 0.8fr) minmax(0, 1.2fr);
+  grid-template-columns: 1rem minmax(0, 1fr);
   align-items: center;
   gap: 0.3rem 0.55rem;
   min-width: 0;
-  padding: 0.55rem 0.65rem;
+  padding: 0.55rem;
   color: var(--pp-text);
   cursor: pointer;
 }
@@ -265,6 +382,10 @@
   width: 1rem;
   height: 1rem;
   accent-color: var(--pp-focus);
+}
+
+.provider-proxy-model-choice code {
+  grid-column: 2;
 }
 
 .provider-proxy-model-choice input:focus-visible {
@@ -289,8 +410,8 @@
 
 .provider-proxy-model-result {
   display: block;
-  margin: 0 0 0.55rem 2.3rem;
-  padding-right: 0.65rem;
+  margin: 0 0 0.55rem 2rem;
+  padding-right: 0.55rem;
   overflow-wrap: anywhere;
   font-size: 0.76rem;
   line-height: 1.4;
@@ -312,6 +433,10 @@
   gap: 0.65rem;
   max-width: 100%;
 }
+
+.provider-proxy-model-column .provider-proxy-model-test-action { margin-top: 0.1rem; }
+
+.provider-proxy-model-column .provider-proxy-model-count { margin-top: 0.1rem; }
 
 .provider-proxy-model-cost-note {
   max-width: 46ch;
@@ -424,6 +549,19 @@
 .provider-proxy-reset-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 
 @container (max-width: 34rem) {
+  .provider-proxy-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .provider-proxy-column + .provider-proxy-column {
+    border-top: 1px solid var(--pp-border);
+    border-left: 0;
+  }
+
+  .provider-proxy-column { padding: 0.9rem; }
+
+  .provider-proxy-model-list { grid-template-columns: minmax(0, 1fr); }
+
   .provider-proxy-row {
     flex-wrap: wrap;
   }
@@ -438,5 +576,14 @@
     max-width: 100%;
     flex-wrap: wrap;
     padding-top: 0.15rem;
+  }
+}
+
+@media (max-width: 600px) {
+  [data-component="dialog-v2"][data-size="x-large"]:has(.provider-proxy-container) > [data-slot="dialog-container"] {
+    width: calc(100vw - 24px);
+    max-width: calc(100vw - 24px);
+    height: calc(100dvh - 24px);
+    max-height: calc(100dvh - 24px);
   }
 }

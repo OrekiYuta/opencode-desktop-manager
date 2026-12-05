@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Provider Proxy · 两栏布局提案</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 14px/1.45 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #202a35;
+      background: #e9edf2;
+      --border: #dce2e9;
+      --muted: #647184;
+      --accent: #2868d7;
+      --green: #18764b;
+    }
+
+    * { box-sizing: border-box; }
+    body { min-width: 320px; min-height: 100vh; margin: 0; padding: 5vh 0; }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+
+    .backdrop {
+      display: grid;
+      min-height: 90vh;
+      place-items: center;
+      padding: 0 2vw;
+      background: linear-gradient(135deg, #e8edf4, #dce4ef);
+    }
+
+    .dialog {
+      display: flex;
+      flex-direction: column;
+      width: min(80vw, 1440px);
+      height: min(98dvh, 920px);
+      min-height: 620px;
+      max-width: none;
+      max-height: none;
+      margin: auto;
+      padding: 0;
+      overflow: hidden;
+      border: 1px solid #d5dce5;
+      border-radius: 16px;
+      background: #fff;
+      color: #202a35;
+      box-shadow: 0 28px 90px #1b2b411f, 0 4px 16px #1b2b4112;
+    }
+    .dialog::backdrop { background: #17243635; backdrop-filter: blur(2px); }
+
+    .dialog-header,
+    .dialog-footer {
+      display: flex;
+      flex: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 10px 22px;
+    }
+
+    .dialog-header { border-bottom: 1px solid #edf0f4; }
+    .heading h1 { margin: 0; font-size: 19px; letter-spacing: -.02em; }
+    .heading p { margin: 4px 0 0; color: var(--muted); }
+    .close {
+      display: grid;
+      width: 34px;
+      height: 34px;
+      place-items: center;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: #697587;
+      font-size: 23px;
+    }
+    .close:hover { background: #f1f4f8; }
+
+    .dialog-body {
+      display: grid;
+      flex: 1;
+      grid-template-columns: minmax(330px, .82fr) minmax(0, 1.18fr);
+      min-height: 0;
+      overflow-y: auto;
+    }
+
+    .column { min-width: 0; padding: 10px 20px; }
+    .right-column {
+      display: flex;
+      flex-direction: column;
+      border-left: 1px solid #e8edf2;
+      background: #f8fafc;
+    }
+
+    .column-heading {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      margin-bottom: 8px;
+    }
+    .step-number {
+      display: grid;
+      width: 28px;
+      height: 28px;
+      flex: none;
+      place-items: center;
+      border: 1px solid #cbd9ef;
+      border-radius: 50%;
+      background: #edf4ff;
+      color: #285db1;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .step-number.is-ready { border-color: #b7dfcb; background: #e9f6ef; color: var(--green); }
+    .column-heading h2 { margin: 0; font-size: 16px; }
+    .column-heading p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+
+    .step-card {
+      margin-bottom: 8px;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      background: #fff;
+    }
+    .step-card:last-child { margin-bottom: 0; }
+    .step-title {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin-bottom: 11px;
+      font-weight: 650;
+    }
+    .mini-step {
+      display: grid;
+      width: 22px;
+      height: 22px;
+      place-items: center;
+      border-radius: 7px;
+      background: #f0f3f7;
+      color: #526175;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .field-label { display: block; margin-bottom: 6px; color: #465367; font-size: 12px; font-weight: 600; }
+    .text-field, .select-field {
+      width: 100%;
+      min-height: 40px;
+      padding: 9px 11px;
+      border: 1px solid #cfd7e2;
+      border-radius: 8px;
+      background: #fff;
+      color: #263345;
+    }
+    .hint { margin: 7px 0 0; color: var(--muted); font-size: 11.5px; }
+
+    .provider-list { display: grid; gap: 8px; }
+    .provider-option {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 36px;
+      padding: 6px 9px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: #fff;
+    }
+    .provider-option.is-selected { border-color: #a9c5f3; background: #f7faff; }
+    .provider-option input, .model-row input { width: 16px; height: 16px; flex: none; accent-color: var(--accent); }
+    .provider-name { flex: 1; font-weight: 600; }
+    .provider-id { color: #8994a4; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .route-badge, .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      border-radius: 999px;
+      background: #eaf6ef;
+      color: var(--green);
+      font-size: 11px;
+      font-weight: 650;
+    }
+    .route-badge { padding: 4px 8px; }
+    .status-badge { padding: 6px 9px; }
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; background: #269461; }
+
+    .connection-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .connection-copy { min-width: 0; }
+    .connection-copy strong { display: block; font-size: 13px; }
+    .connection-copy span { display: block; margin-top: 3px; color: var(--muted); font-size: 11.5px; }
+    .button {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 36px;
+      padding: 7px 12px;
+      border: 1px solid #cfd7e2;
+      border-radius: 8px;
+      background: #fff;
+      color: #344256;
+      font-weight: 600;
+    }
+    .button:hover { background: #f5f7fa; }
+    .button-primary { border-color: #285fbd; background: #2868d7; color: #fff; }
+    .button-primary:hover { background: #205abd; }
+    .button:disabled { cursor: not-allowed; opacity: .48; }
+
+    .right-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+    .right-heading .column-heading { margin: 0; }
+    .model-intro { margin: 0 0 13px 39px; color: var(--muted); font-size: 12px; }
+    .model-provider {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin: 0 0 11px 39px;
+      color: #4a586b;
+      font-size: 12px;
+    }
+    .model-provider strong { color: #263345; }
+    .model-list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px;
+      margin-left: 39px;
+    }
+    .model-row {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+      min-height: 40px;
+      padding: 6px 8px;
+      border: 1px solid #e0e6ed;
+      border-radius: 8px;
+      background: #fff;
+    }
+    .model-row.is-selected { border-color: #abc6f2; background: #f4f8ff; }
+    .model-copy { display: grid; min-width: 0; gap: 1px; }
+    .model-name { overflow: hidden; color: #364357; font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+    .model-id { overflow: hidden; color: #8a95a4; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; text-overflow: ellipsis; white-space: nowrap; }
+
+    .model-bottom { margin: 0 0 0 39px; padding-top: 10px; }
+    .selection-count { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
+    .test-action { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .cost-note { color: #687588; font-size: 11.5px; }
+    .test-result { margin: 6px 0 0; color: var(--green); font-size: 11.5px; }
+
+    .dialog-footer { border-top: 1px solid #e9edf2; background: #fff; }
+    .footer-note { color: var(--muted); font-size: 11.5px; }
+    .footer-actions { display: flex; gap: 9px; }
+
+    @media (max-width: 900px) {
+      body { padding: 2vh 0; }
+      .backdrop { min-height: 96vh; padding: 0 2.5vw; }
+      .dialog { width: 95vw; height: 94dvh; min-height: 0; }
+      .dialog-body { grid-template-columns: minmax(0, 1fr); }
+      .right-column { border-top: 1px solid #e8edf2; border-left: 0; }
+      .model-list { grid-template-columns: minmax(0, 1fr); }
+      .model-bottom { margin-top: 8px; }
+      .dialog-footer { position: sticky; bottom: 0; }
+    }
+
+    @media (max-width: 520px) {
+      .dialog-header, .dialog-footer { padding: 14px 16px; }
+      .column { padding: 17px 15px; }
+      .dialog-header .heading p { max-width: 34ch; font-size: 12px; }
+      .provider-id { display: none; }
+      .model-intro, .model-provider, .model-list, .model-bottom { margin-left: 0; }
+      .footer-note { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="backdrop">
+    <dialog class="dialog" aria-labelledby="dialog-title">
+      <header class="dialog-header">
+        <div class="heading">
+          <h1 id="dialog-title">Provider Proxy</h1>
+          <p>配置代理路由，并分别检查连接和模型请求。</p>
+        </div>
+        <button class="close" type="button" aria-label="关闭">×</button>
+      </header>
+
+      <div class="dialog-body">
+        <section class="column left-column" aria-labelledby="connection-title">
+          <div class="column-heading">
+            <span class="step-number is-ready">1–3</span>
+            <div>
+              <h2 id="connection-title">连接设置</h2>
+              <p>代理地址、Provider 选择与连接测试</p>
+            </div>
+          </div>
+
+          <section class="step-card" aria-labelledby="proxy-step-title">
+            <div class="step-title" id="proxy-step-title"><span class="mini-step">1</span> HTTP 代理地址</div>
+            <label class="field-label" for="proxy-url">代理 URL</label>
+            <input class="text-field" id="proxy-url" value="http://proxy.emea.ibm.com:8080" />
+            <p class="hint">仅接受 HTTP 代理地址，不包含账号、路径或查询参数。</p>
+          </section>
+
+          <section class="step-card" aria-labelledby="provider-step-title">
+            <div class="step-title" id="provider-step-title"><span class="mini-step">2</span> 选择要走代理的 Provider</div>
+            <div class="provider-list">
+              <label class="provider-option is-selected">
+                <input type="checkbox" checked />
+                <span class="provider-name">Google Gemini</span>
+                <code class="provider-id">google</code>
+                <span class="route-badge">代理已启用</span>
+              </label>
+              <label class="provider-option">
+                <input type="checkbox" />
+                <span class="provider-name">Anthropic</span>
+                <code class="provider-id">anthropic</code>
+              </label>
+              <label class="provider-option">
+                <input type="checkbox" />
+                <span class="provider-name">OpenAI</span>
+                <code class="provider-id">openai</code>
+              </label>
+            </div>
+          </section>
+
+          <section class="step-card" aria-labelledby="connection-step-title">
+            <div class="step-title" id="connection-step-title"><span class="mini-step">3</span> 测试代理连接</div>
+            <div class="connection-row">
+              <div class="connection-copy">
+                <strong>Google Gemini</strong>
+                <span>仅检查代理 CONNECT 和 TLS，不发送模型请求。</span>
+              </div>
+              <button class="button" type="button">重新测试</button>
+            </div>
+          </section>
+        </section>
+
+        <section class="column right-column" aria-labelledby="model-title">
+          <div class="right-heading">
+            <div class="column-heading">
+              <span class="step-number is-ready">4</span>
+              <div>
+                <h2 id="model-title">模型测试</h2>
+                <p>连接测试通过后，在此选择并测试模型</p>
+              </div>
+            </div>
+            <span class="status-badge"><span class="status-dot"></span>连接成功</span>
+          </div>
+
+          <p class="model-intro">每个选中的模型会在临时会话中发送一次固定提示。测试完成后会清理会话。</p>
+          <div class="model-provider"><span>测试 Provider</span><strong>Google Gemini</strong><code class="provider-id">google</code></div>
+
+          <div class="model-list" aria-label="可测试模型">
+            <label class="model-row is-selected"><input type="checkbox" checked /><span class="model-copy"><span class="model-name">Gemini 4 Flash</span><code class="model-id">gemini-4-flash</code></span></label>
+            <label class="model-row"><input type="checkbox" /><span class="model-copy"><span class="model-name">Gemini 4 Pro</span><code class="model-id">gemini-4-pro</code></span></label>
+            <label class="model-row"><input type="checkbox" /><span class="model-copy"><span class="model-name">Gemini 3.8 Flash</span><code class="model-id">gemini-3.8-flash</code></span></label>
+            <label class="model-row"><input type="checkbox" /><span class="model-copy"><span class="model-name">Gemini Flash Latest</span><code class="model-id">gemini-flash-latest</code></span></label>
+            <label class="model-row"><input type="checkbox" /><span class="model-copy"><span class="model-name">Gemini Robotics ER 2 Preview</span><code class="model-id">gemini-robotics-er-2-preview</code></span></label>
+            <label class="model-row"><input type="checkbox" /><span class="model-copy"><span class="model-name">Gemini 3.6 Flash</span><code class="model-id">gemini-3.6-flash</code></span></label>
+            <label class="model-row"><input type="checkbox" /><span class="model-copy"><span class="model-name">Gemini 3.5 Flash Lite</span><code class="model-id">gemini-3.5-flash-lite</code></span></label>
+            <label class="model-row"><input type="checkbox" /><span class="model-copy"><span class="model-name">Gemini 2.5 Flash</span><code class="model-id">gemini-2.5-flash</code></span></label>
+            <label class="model-row"><input type="checkbox" /><span class="model-copy"><span class="model-name">Gemini 2.5 Pro</span><code class="model-id">gemini-2.5-pro</code></span></label>
+            <label class="model-row"><input type="checkbox" /><span class="model-copy"><span class="model-name">Gemini 2.0 Flash</span><code class="model-id">gemini-2.0-flash</code></span></label>
+          </div>
+
+          <div class="model-bottom">
+            <p class="selection-count"><span id="selected-count">1</span> / 10 个模型已选择</p>
+            <div class="test-action">
+              <button id="test-models" class="button button-primary" type="button">测试所选模型</button>
+              <span class="cost-note">模型测试会发送请求，可能产生费用。</span>
+            </div>
+            <p class="test-result" id="test-result" aria-live="polite"></p>
+          </div>
+        </section>
+      </div>
+
+      <footer class="dialog-footer">
+        <span class="footer-note">左右分区独立呈现；窄屏时自动改为上下布局。</span>
+        <div class="footer-actions">
+          <button class="button" type="button">关闭</button>
+          <button class="button button-primary" type="button">保存设置</button>
+        </div>
+      </footer>
+    </dialog>
+  </main>
+  <script>
+    const rows = [...document.querySelectorAll(".model-row")]
+    const count = document.querySelector("#selected-count")
+    const testButton = document.querySelector("#test-models")
+    const result = document.querySelector("#test-result")
+    const dialog = document.querySelector(".dialog")
+    dialog.showModal()
+    document.querySelector(".close").addEventListener("click", () => dialog.close())
+    function syncSelection() {
+      const selected = rows.filter((row) => row.querySelector("input").checked)
+      count.textContent = String(selected.length)
+      testButton.disabled = selected.length === 0
+      rows.forEach((row) => row.classList.toggle("is-selected", row.querySelector("input").checked))
+    }
+    rows.forEach((row) => row.querySelector("input").addEventListener("change", syncSelection))
+    testButton.addEventListener("click", () => {
+      result.textContent = `设计预览：将测试 ${count.textContent} 个模型（不会发送真实请求）。`
+    })
+  </script>
+</body>
+</html>

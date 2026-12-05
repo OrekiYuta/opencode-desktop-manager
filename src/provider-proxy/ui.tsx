@@ -230,6 +230,10 @@ function ProviderProxyDialog(props: { ctx: ProviderProxyContext; dialog: DialogH
   const availableProviders = () => addableProviders(state(), selected())
   const displayedProviders = () => selectionRows(state(), selected())
   const modelProvider = () => state()?.providers.find((provider) => provider.id === modelProviderID())
+  const modelProviderForTests = () => {
+    const provider = modelProvider()
+    return provider?.available ? provider : undefined
+  }
   const hasChanges = () => {
     const saved = state()
     return !!saved && (proxyUrl().trim() !== saved.proxyUrl ||
@@ -271,11 +275,14 @@ function ProviderProxyDialog(props: { ctx: ProviderProxyContext; dialog: DialogH
           </div>
         </Show>
         <Show when={!state()?.recoveryRequired}>
-        <div class="provider-proxy-scope">
-          <span class="provider-proxy-scope-icon" aria-hidden="true">⇄</span>
-          <p><strong>Per-provider routing</strong><br />Select providers for model request routing. Compatibility depends on provider transports and plugins.</p>
+        <div class="provider-proxy-layout">
+        <section class="provider-proxy-column provider-proxy-connection-column" aria-labelledby="provider-proxy-connection-title">
+        <div class="provider-proxy-column-heading">
+          <span class="provider-proxy-step-number" aria-hidden="true">1–3</span>
+          <div><h2 id="provider-proxy-connection-title">Connection settings</h2><p>Proxy address, providers and connection tests</p></div>
         </div>
-
+        <div class="provider-proxy-step-card">
+        <div class="provider-proxy-step-title"><span aria-hidden="true">1</span> HTTP proxy address</div>
         <div class="provider-proxy-field">
           <label for="provider-proxy-url">HTTP proxy address</label>
           <p id="provider-proxy-url-help" class="provider-proxy-help">Use an HTTP proxy URL, for example <code>{DEFAULT_PROXY_URL}</code>. Credentials and paths are not accepted.</p>
@@ -302,11 +309,13 @@ function ProviderProxyDialog(props: { ctx: ProviderProxyContext; dialog: DialogH
           />
           <Show when={urlError()}><p id="provider-proxy-url-error" class="provider-proxy-message is-error">Enter a valid HTTP proxy URL without credentials or a path.</p></Show>
         </div>
+        </div>
 
+        <div class="provider-proxy-step-card">
+        <div class="provider-proxy-step-title"><span aria-hidden="true">2</span> Select providers</div>
         <div class="provider-proxy-section-head">
           <div>
-            <h2>Providers</h2>
-            <p>Select providers and save to apply routing. Connection tests check proxy CONNECT and TLS only; model requests are separate and may incur charges.</p>
+            <p>Select providers and save to apply routing. Compatibility depends on provider transports and plugins.</p>
           </div>
           <span class="provider-proxy-count">{selected().length} selected</span>
         </div>
@@ -326,6 +335,8 @@ function ProviderProxyDialog(props: { ctx: ProviderProxyContext; dialog: DialogH
             <For each={availableProviders()}>{(provider) => <option value={provider.id}>{provider.name} ({provider.id})</option>}</For>
           </select>
         </div>
+        <div class="provider-proxy-step-title provider-proxy-test-heading"><span aria-hidden="true">3</span> Test proxy connection</div>
+        <p class="provider-proxy-help">Tests check proxy CONNECT and TLS only; model requests are separate.</p>
 
         <Show when={loading()}>
           <div class="provider-proxy-loading" role="status">Loading configured providers…</div>
@@ -360,38 +371,6 @@ function ProviderProxyDialog(props: { ctx: ProviderProxyContext; dialog: DialogH
                         </ui.Button>
                       </div>
                     </div>
-                    <Show when={modelProviderID() === provider.id && provider.available}>
-                      <div class="provider-proxy-model-panel" role="group" aria-labelledby={`provider-proxy-models-${provider.id}`}>
-                        <h3 id={`provider-proxy-models-${provider.id}`}>Choose models to test</h3>
-                        <p class="provider-proxy-help">Connection succeeded. Select up to 10 chat models. Each selected model gets one request with a fixed test prompt in a temporary session.</p>
-                        <Show when={(modelProvider()?.models.length ?? 0) > 0} fallback={<p class="provider-proxy-empty">No chat models are available for this provider.</p>}>
-                          <div class="provider-proxy-model-list" role="group" aria-label={`${provider.name} models`}>
-                            <For each={modelProvider()?.models ?? []}>{(model) => {
-                              const checkedModel = () => selectedModels().includes(model.id)
-                              const result = () => modelResults().find((item) => item.modelID === model.id)
-                              const limitReached = () => selectedModels().length >= 10 && !checkedModel()
-                              return (
-                                <div class="provider-proxy-model-item">
-                                  <label class="provider-proxy-model-choice">
-                                    <input type="checkbox" checked={checkedModel()} disabled={busy() || limitReached()} onChange={(event) => toggleModel(model.id, event.currentTarget.checked)} />
-                                    <span class="provider-proxy-model-name">{model.name}</span>
-                                    <code>{model.id}</code>
-                                  </label>
-                                  <Show when={result()}>{(item) => <span class={`provider-proxy-model-result${item().ok ? " is-success" : " is-error"}`}>{item().ok ? "Passed" : "Failed"} · {item().durationMs} ms — {item().message}</span>}</Show>
-                                </div>
-                              )
-                            }}</For>
-                          </div>
-                        </Show>
-                        <p class="provider-proxy-model-count">{selectedModels().length} of 10 models selected</p>
-                        <div class="provider-proxy-model-test-action">
-                          <ui.Button variant="contrast" size="small" busy={modelTesting()} disabled={busy() || selectedModels().length === 0} onClick={() => void testModels(provider.id)}>
-                            Test selected models
-                          </ui.Button>
-                          <span class="provider-proxy-model-cost-note">Model tests send requests and may incur charges.</span>
-                        </div>
-                      </div>
-                    </Show>
                   </div>
                 )
               }}
@@ -401,6 +380,7 @@ function ProviderProxyDialog(props: { ctx: ProviderProxyContext; dialog: DialogH
             </Show>
           </div>
         </Show>
+        </div>
 
         <Show when={googleAvailable()}>
           <div class="provider-proxy-region-note">
@@ -418,6 +398,48 @@ function ProviderProxyDialog(props: { ctx: ProviderProxyContext; dialog: DialogH
         <p class="provider-proxy-fallback-note">
           Saving a removed provider restores its normal route. Provider support varies: some transports and third-party plugins may be incompatible or bypass these hooks.
         </p>
+        </section>
+
+        <section class="provider-proxy-column provider-proxy-model-column" aria-labelledby="provider-proxy-model-title">
+          <div class="provider-proxy-column-heading">
+            <span class="provider-proxy-step-number" aria-hidden="true">4</span>
+            <div><h2 id="provider-proxy-model-title">Model tests</h2><p>Choose models after a successful connection test</p></div>
+          </div>
+          <Show when={modelProviderForTests()} fallback={<p class="provider-proxy-model-placeholder">Test a selected provider's connection to choose models here.</p>}>
+            {(provider) => (
+              <div class="provider-proxy-model-panel" role="group" aria-label={`${provider().name} models`}>
+                <p class="provider-proxy-help">Connection succeeded for <strong>{provider().name}</strong> (<code>{provider().id}</code>). Select up to 10 chat models. Each gets one request with a fixed test prompt in a temporary session, which is cleaned up afterward.</p>
+                <Show when={provider().models.length > 0} fallback={<p class="provider-proxy-empty">No chat models are available for this provider.</p>}>
+                  <div class="provider-proxy-model-list" role="group" aria-label={`${provider().name} models`}>
+                    <For each={provider().models}>{(model) => {
+                      const checkedModel = () => selectedModels().includes(model.id)
+                      const result = () => modelResults().find((item) => item.modelID === model.id)
+                      const limitReached = () => selectedModels().length >= 10 && !checkedModel()
+                      return (
+                        <div class={`provider-proxy-model-item${checkedModel() ? " is-selected" : ""}`}>
+                          <label class="provider-proxy-model-choice">
+                            <input type="checkbox" checked={checkedModel()} disabled={busy() || limitReached()} onChange={(event) => toggleModel(model.id, event.currentTarget.checked)} />
+                            <span class="provider-proxy-model-name">{model.name}</span>
+                            <code>{model.id}</code>
+                          </label>
+                          <Show when={result()}>{(item) => <span class={`provider-proxy-model-result${item().ok ? " is-success" : " is-error"}`}>{item().ok ? "Passed" : "Failed"} · {item().durationMs} ms — {item().message}</span>}</Show>
+                        </div>
+                      )
+                    }}</For>
+                  </div>
+                </Show>
+                <p class="provider-proxy-model-count">{selectedModels().length} of 10 models selected</p>
+                <div class="provider-proxy-model-test-action">
+                  <ui.Button variant="contrast" size="small" busy={modelTesting()} disabled={busy() || selectedModels().length === 0} onClick={() => void testModels(provider().id)}>
+                    Test selected models
+                  </ui.Button>
+                  <span class="provider-proxy-model-cost-note">Model tests send requests and may incur charges.</span>
+                </div>
+              </div>
+            )}
+          </Show>
+        </section>
+        </div>
         </Show>
 
         <Show when={error()}>
