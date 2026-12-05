@@ -41,7 +41,7 @@ const PROVIDER_ID = "github-copilot"
 const MODEL_ID = "fusion"
 const PREFERRED_ANCHORS = ["gpt-6-luna", "gpt-6.1-sol", "gpt-6-terra", "gpt-6-astra", "gpt-6-sol", "gpt-5.4", "gpt-5.3-codex"]
 
-export const createFusionPlugin = (blockDirect: () => boolean = () => false) => Plugin.define({
+export const createFusionPlugin = (blockDirect: () => boolean | Promise<boolean> = () => false) => Plugin.define({
   id: "opencode-desktop-manager",
   async setup(ctx) {
     const options = parseFusionOptions(ctx.options)
@@ -60,8 +60,8 @@ export const createFusionPlugin = (blockDirect: () => boolean = () => false) => 
       timeoutMs: options.timeoutMs, skewMs: options.skewMs, log: debug,
       // These requests bypass OpenCode's session HTTP hooks. Check for every
       // attempt, including /meta, /auto, /models and retries.
-      fetchImpl: (input, init) => {
-        if (blockDirect()) return Promise.reject(new Error("Copilot Fusion direct requests are disabled by Provider Proxy"))
+      fetchImpl: async (input, init) => {
+        if (await blockDirect()) throw new Error("Copilot Fusion direct requests are disabled by Provider Proxy")
         return globalThis.fetch(input, init)
       },
     })
@@ -100,7 +100,7 @@ export const createFusionPlugin = (blockDirect: () => boolean = () => false) => 
 
     // ---- 1) Discover fusion tier availability (never fatal) ----
     const credsAtSetup = await getCreds()
-    if (credsAtSetup && !blockDirect()) {
+    if (credsAtSetup && !await blockDirect()) {
       const meta = await router.getMeta(credsAtSetup.baseURL, credsAtSetup.token)
       state.metaById = meta?.byId
       if (meta && !meta.fusionOffered) {
@@ -223,15 +223,15 @@ export const createFusionPlugin = (blockDirect: () => boolean = () => false) => 
       "http.request",
       async (event) => {
         const isFusion = event.model.providerID === PROVIDER_ID && event.model.id === MODEL_ID
-        const assertAllowed = () => {
-          if (isFusion && blockDirect()) throw new Error("Copilot Fusion is unavailable while GitHub Copilot uses Provider Proxy; choose another model or disable its proxy")
+        const assertAllowed = async () => {
+          if (isFusion && await blockDirect()) throw new Error("Copilot Fusion is unavailable while GitHub Copilot uses Provider Proxy; choose another model or disable its proxy")
         }
-        assertAllowed()
+        await assertAllowed()
         try {
           if (event.model.providerID !== PROVIDER_ID) return
 
           const cloned = await event.request.clone().json().catch(() => undefined)
-          assertAllowed()
+          await assertAllowed()
           if (typeof cloned !== "object" || cloned === null) {
             debug("copilot: request body was not JSON — leaving request unchanged")
             return
@@ -269,7 +269,7 @@ export const createFusionPlugin = (blockDirect: () => boolean = () => false) => 
           }
 
           const creds = await getCreds()
-          assertAllowed()
+          await assertAllowed()
           if (!creds) {
             warnOnce(
               "creds-missing",
@@ -298,7 +298,7 @@ export const createFusionPlugin = (blockDirect: () => boolean = () => false) => 
           const normalized = variant ?? "standard"
 
           const metaByIdLazy = state.metaById ?? (await getMetaById())
-          assertAllowed()
+          await assertAllowed()
           const resolved = resolveWireTier(normalized, metaByIdLazy)
           if (!resolved) {
             warnOnce(
@@ -344,7 +344,7 @@ export const createFusionPlugin = (blockDirect: () => boolean = () => false) => 
           event.request = rewritten.request
           debug(`fusion: ${normalized} -> ${entry.modelId}${resolved.degraded ? " (degraded: classic Auto tier)" : ""}`)
         } catch (error) {
-          assertAllowed()
+          await assertAllowed()
           // Last-resort: never abort the turn in the plugin's name.
           warnOnce(
             "unexpected-fusion-error",
@@ -353,7 +353,7 @@ export const createFusionPlugin = (blockDirect: () => boolean = () => false) => 
         } finally {
           // Selection can change while parsing, resolving credentials or routing.
           // Do not continue with a request constructed before that change.
-          assertAllowed()
+          await assertAllowed()
         }
       },
       { providerID: PROVIDER_ID },

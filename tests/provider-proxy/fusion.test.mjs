@@ -171,6 +171,6 @@ test("corrupted settings also suppress Fusion setup and model traffic", async ()
     await assert.rejects(run("http.request", event()), /settings are invalid/)
     assert.equal(hits, 0)
     await assert.rejects(service.configure(config([])), /explicit recovery/)
-    assert.equal(service.blocksFusionDirect(), true)
+    assert.equal(await service.blocksFusionDirect(), true)
   } finally { await dispose(); globalThis.fetch = originalFetch }
 })

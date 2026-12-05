@@ -1,6 +1,6 @@
 import { For, Show, createSignal, onCleanup, onMount } from "solid-js"
 import { Command, TitlebarItem, type DialogHandle, type SetupContext } from "@opencode/plugin/gui"
-import { ProviderProxyRpc, type ProviderProxyState, type ProviderProxyTestResult } from "./rpc.js"
+import { ProviderProxyRpc, type ProviderProxyModelTestResult, type ProviderProxyState, type ProviderProxyTestResult } from "./rpc.js"
 import { addableProviders, displayedProviders as selectionRows, updateSelection } from "./selection.js"
 
 type ProviderProxyContext = SetupContext<any>
@@ -56,6 +56,11 @@ function ProviderProxyDialog(props: { ctx: ProviderProxyContext; dialog: DialogH
   const [loading, setLoading] = createSignal(true)
   const [saving, setSaving] = createSignal(false)
   const [testing, setTesting] = createSignal<string[]>([])
+  const [modelProviderID, setModelProviderID] = createSignal("")
+  const [selectedModels, setSelectedModels] = createSignal<string[]>([])
+  const [modelResults, setModelResults] = createSignal<ProviderProxyModelTestResult[]>([])
+  const [modelTesting, setModelTesting] = createSignal(false)
+  const [modelCostAcknowledged, setModelCostAcknowledged] = createSignal(false)
   const [error, setError] = createSignal("")
   const [notice, setNotice] = createSignal("")
   const [urlError, setUrlError] = createSignal(false)
@@ -94,7 +99,15 @@ function ProviderProxyDialog(props: { ctx: ProviderProxyContext; dialog: DialogH
 
   function updateSelected(providerID: string, enabled: boolean) {
     setSelected((current) => updateSelection(current, providerID, enabled))
+    clearModelStage()
     setNotice("")
+  }
+
+  function clearModelStage() {
+    setModelProviderID("")
+    setSelectedModels([])
+    setModelResults([])
+    setModelCostAcknowledged(false)
   }
 
   function validProxyUrl(value: string) {
@@ -140,6 +153,7 @@ function ProviderProxyDialog(props: { ctx: ProviderProxyContext; dialog: DialogH
     if (state()?.recoveryRequired || !selected().includes(providerID)) return
     const saved = await save()
     if (!saved || disposed) return
+    clearModelStage()
     setTesting((current) => current.includes(providerID) ? current : [...current, providerID])
     setError("")
     setNotice("")
@@ -149,11 +163,45 @@ function ProviderProxyDialog(props: { ctx: ProviderProxyContext; dialog: DialogH
       if (result.ok) setNotice(`${providerLabel(providerID)}: ${result.message}`)
       else setError(result.message)
       const refreshed = await ctx.client.rpc(ProviderProxyRpc).getState({})
-      if (!disposed) applyState(refreshed as ProviderProxyState)
+      if (!disposed) {
+        applyState(refreshed as ProviderProxyState)
+        if (result.ok) setModelProviderID(providerID)
+      }
     } catch (caught) {
       if (!disposed) setError(safeError(caught, "Proxy connection test failed."))
     } finally {
       if (!disposed) setTesting((current) => current.filter((id) => id !== providerID))
+    }
+  }
+
+  function toggleModel(modelID: string, enabled: boolean) {
+    setSelectedModels((current) => {
+      if (!enabled) return current.filter((id) => id !== modelID)
+      if (current.includes(modelID) || current.length >= 10) return current
+      return [...current, modelID]
+    })
+    setModelResults([])
+    setModelCostAcknowledged(false)
+    setNotice("")
+  }
+
+  async function testModels(providerID: string) {
+    const modelIDs = selectedModels()
+    if (providerID !== modelProviderID() || modelIDs.length < 1 || modelIDs.length > 10 || !modelCostAcknowledged()) return
+    setModelTesting(true)
+    setModelResults([])
+    setError("")
+    setNotice("")
+    try {
+      const results = await ctx.client.rpc(ProviderProxyRpc).testModels({ providerID, modelIDs }) as unknown as ProviderProxyModelTestResult[]
+      if (disposed) return
+      setModelResults(results)
+      const passed = results.filter((result) => result.ok).length
+      setNotice(`Model tests finished: ${passed} of ${results.length} passed. See each model for its result.`)
+    } catch (caught) {
+      if (!disposed) setError(safeError(caught, "Model tests could not be completed."))
+    } finally {
+      if (!disposed) setModelTesting(false)
     }
   }
 
@@ -181,9 +229,10 @@ function ProviderProxyDialog(props: { ctx: ProviderProxyContext; dialog: DialogH
   }
 
   const googleAvailable = () => state()?.providers.some((provider) => provider.id === "google" && provider.available) ?? false
-  const busy = () => saving() || resetting() || testing().length > 0
+  const busy = () => saving() || resetting() || testing().length > 0 || modelTesting()
   const availableProviders = () => addableProviders(state(), selected())
   const displayedProviders = () => selectionRows(state(), selected())
+  const modelProvider = () => state()?.providers.find((provider) => provider.id === modelProviderID())
   const hasChanges = () => {
     const saved = state()
     return !!saved && (proxyUrl().trim() !== saved.proxyUrl ||
@@ -242,6 +291,7 @@ function ProviderProxyDialog(props: { ctx: ProviderProxyContext; dialog: DialogH
             value={proxyUrl()}
             onInput={(event) => {
               setProxyUrl(event.currentTarget.value)
+              clearModelStage()
               if (validProxyUrl(event.currentTarget.value.trim())) setUrlError(false)
               setNotice("")
             }}
@@ -259,7 +309,7 @@ function ProviderProxyDialog(props: { ctx: ProviderProxyContext; dialog: DialogH
         <div class="provider-proxy-section-head">
           <div>
             <h2>Providers</h2>
-            <p>Select providers and save to apply routing. Test saves all changes first.</p>
+            <p>Select providers and save to apply routing. Connection tests check proxy CONNECT and TLS only; model requests are separate and may incur charges.</p>
           </div>
           <span class="provider-proxy-count">{selected().length} selected</span>
         </div>
@@ -292,25 +342,60 @@ function ProviderProxyDialog(props: { ctx: ProviderProxyContext; dialog: DialogH
                 const active = () => state()?.selectedProviders.includes(provider.id) ?? false
                 const isTesting = () => testing().includes(provider.id)
                 return (
-                  <div class={`provider-proxy-row${checked() ? " is-selected" : ""}${provider.available ? "" : " is-unavailable"}`}>
-                    <div class="provider-proxy-choice">
-                      <span class="provider-proxy-provider-name">{provider.name}</span>
-                      <code>{provider.id}</code>
-                    </div>
-                    <div class="provider-proxy-row-actions">
-                      <span class={`provider-proxy-route-state${active() ? " is-proxied" : ""}`}>
-                        Active: {active() ? "Proxy selected" : "Not selected"}{!provider.available ? " (unavailable)" : ""}
-                        <Show when={checked() !== active()}><br />Unsaved: {checked() ? "Select proxy" : "Remove proxy"}</Show>
-                      </span>
-                      <Show when={checked()}>
-                        <ui.Button variant="ghost" size="small" busy={isTesting()} disabled={busy() || !provider.available} aria-label={`Test ${provider.name}`} onClick={() => void testProvider(provider.id)}>
-                          Test
+                  <div class="provider-proxy-entry">
+                    <div class={`provider-proxy-row${checked() ? " is-selected" : ""}${provider.available ? "" : " is-unavailable"}`}>
+                      <div class="provider-proxy-choice">
+                        <span class="provider-proxy-provider-name">{provider.name}</span>
+                        <code>{provider.id}</code>
+                      </div>
+                      <div class="provider-proxy-row-actions">
+                        <span class={`provider-proxy-route-state${active() ? " is-proxied" : ""}`}>
+                          Active: {active() ? "Proxy selected" : "Not selected"}{!provider.available ? " (unavailable)" : ""}
+                          <Show when={checked() !== active()}><br />Unsaved: {checked() ? "Select proxy" : "Remove proxy"}</Show>
+                        </span>
+                        <Show when={checked()}>
+                          <ui.Button variant="ghost" size="small" busy={isTesting()} disabled={busy() || !provider.available} aria-label={`Test connection for ${provider.name}`} onClick={() => void testProvider(provider.id)}>
+                            Test connection
+                          </ui.Button>
+                        </Show>
+                        <ui.Button variant="ghost" size="small" disabled={busy()} aria-label={`${checked() ? "Remove" : "Restore"} ${provider.id}`} onClick={() => updateSelected(provider.id, !checked())}>
+                          {checked() ? "Remove" : "Undo removal"}
                         </ui.Button>
-                      </Show>
-                      <ui.Button variant="ghost" size="small" disabled={busy()} aria-label={`${checked() ? "Remove" : "Restore"} ${provider.id}`} onClick={() => updateSelected(provider.id, !checked())}>
-                        {checked() ? "Remove" : "Undo removal"}
-                      </ui.Button>
+                      </div>
                     </div>
+                    <Show when={modelProviderID() === provider.id && provider.available}>
+                      <div class="provider-proxy-model-panel" role="group" aria-labelledby={`provider-proxy-models-${provider.id}`}>
+                        <h3 id={`provider-proxy-models-${provider.id}`}>Choose models to test</h3>
+                        <p class="provider-proxy-help">Connection succeeded. Select up to 10 chat models. Each selected model gets one request with a fixed test prompt in a temporary session; provider charges may apply.</p>
+                        <Show when={(modelProvider()?.models.length ?? 0) > 0} fallback={<p class="provider-proxy-empty">No chat models are available for this provider.</p>}>
+                          <div class="provider-proxy-model-list" role="group" aria-label={`${provider.name} models`}>
+                            <For each={modelProvider()?.models ?? []}>{(model) => {
+                              const checkedModel = () => selectedModels().includes(model.id)
+                              const result = () => modelResults().find((item) => item.modelID === model.id)
+                              const limitReached = () => selectedModels().length >= 10 && !checkedModel()
+                              return (
+                                <div class="provider-proxy-model-item">
+                                  <label class="provider-proxy-model-choice">
+                                    <input type="checkbox" checked={checkedModel()} disabled={busy() || limitReached()} onChange={(event) => toggleModel(model.id, event.currentTarget.checked)} />
+                                    <span class="provider-proxy-model-name">{model.name}</span>
+                                    <code>{model.id}</code>
+                                  </label>
+                                  <Show when={result()}>{(item) => <span class={`provider-proxy-model-result${item().ok ? " is-success" : " is-error"}`}>{item().ok ? "Passed" : "Failed"} · {item().durationMs} ms — {item().message}</span>}</Show>
+                                </div>
+                              )
+                            }}</For>
+                          </div>
+                        </Show>
+                        <p class="provider-proxy-model-count">{selectedModels().length} of 10 models selected</p>
+                        <label class="provider-proxy-cost-confirm">
+                          <input type="checkbox" checked={modelCostAcknowledged()} disabled={busy() || selectedModels().length === 0} onChange={(event) => setModelCostAcknowledged(event.currentTarget.checked)} />
+                          I understand model tests send requests and may incur charges.
+                        </label>
+                        <ui.Button variant="contrast" size="small" busy={modelTesting()} disabled={busy() || selectedModels().length === 0 || !modelCostAcknowledged()} onClick={() => void testModels(provider.id)}>
+                          Test selected models
+                        </ui.Button>
+                      </div>
+                    </Show>
                   </div>
                 )
               }}

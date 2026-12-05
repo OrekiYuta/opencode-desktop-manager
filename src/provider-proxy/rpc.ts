@@ -1,5 +1,5 @@
 import { Rpc } from "@opencode/plugin/rpc"
-export type { ProviderProxyConfig, ProviderProxyState, ProviderProxyTestResult } from "./types.js"
+export type { ProviderProxyConfig, ProviderProxyState, ProviderProxyTestResult, ProviderProxyModelTestResult } from "./types.js"
 
 const testResult = {
   type: "object",
@@ -15,13 +15,23 @@ const state = {
     proxyUrl: { type: "string" },
     selectedProviders: { type: "array", items: { type: "string" } },
     providers: { type: "array", items: {
-      type: "object", properties: { id: { type: "string" }, name: { type: "string" }, available: { type: "boolean" } },
-      required: ["id", "name", "available"], additionalProperties: false,
+      type: "object", properties: {
+        id: { type: "string" }, name: { type: "string" }, available: { type: "boolean" },
+        models: { type: "array", items: { type: "object", properties: { id: { type: "string" }, name: { type: "string" } }, required: ["id", "name"], additionalProperties: false } },
+      },
+      required: ["id", "name", "available", "models"], additionalProperties: false,
     } },
     testing: { type: "boolean" },
     lastTest: { anyOf: [testResult, { type: "null" }] },
   },
   required: ["recoveryRequired", "providersUnavailable", "proxyUrl", "selectedProviders", "providers", "testing", "lastTest"], additionalProperties: false,
+} as const
+
+const modelTestResults = {
+  type: "array",
+  items: { type: "object", properties: {
+    modelID: { type: "string" }, ok: { type: "boolean" }, at: { type: "number" }, durationMs: { type: "number" }, message: { type: "string" },
+  }, required: ["modelID", "ok", "at", "durationMs", "message"], additionalProperties: false },
 } as const
 
 export const ProviderProxyRpc = Rpc.define({
@@ -37,5 +47,9 @@ export const ProviderProxyRpc = Rpc.define({
     testConnection: { input: {
       type: "object", properties: { providerID: { type: "string" } }, required: ["providerID"], additionalProperties: false,
     }, output: testResult },
+    testModels: { input: {
+      type: "object", properties: { providerID: { type: "string" }, modelIDs: { type: "array", items: { type: "string" } } },
+      required: ["providerID", "modelIDs"], additionalProperties: false,
+    }, output: modelTestResults },
   },
 })

@@ -4,12 +4,20 @@ export interface ProviderProxyTestResult {
   message: string
 }
 
+export interface ProviderProxyModelTestResult {
+  modelID: string
+  ok: boolean
+  at: number
+  durationMs: number
+  message: string
+}
+
 export interface ProviderProxyState {
   recoveryRequired: boolean
   providersUnavailable: boolean
   proxyUrl: string
   selectedProviders: string[]
-  providers: { id: string; name: string; available: boolean }[]
+  providers: { id: string; name: string; available: boolean; models: { id: string; name: string }[] }[]
   testing: boolean
   lastTest: ProviderProxyTestResult | null
 }

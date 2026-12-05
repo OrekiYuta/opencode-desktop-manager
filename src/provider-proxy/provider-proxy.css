@@ -5,7 +5,7 @@
 }
 
 [data-component="dialog-v2"][data-size="x-large"]:has(.provider-proxy-container) > [data-slot="dialog-container"] {
-  --dialog-height: min(calc(100vh - 32px), max(70vh, 480px));
+  --dialog-height: calc(100vh - 32px);
   width: min(calc(100vw - 32px), max(70vw, 600px));
   height: var(--dialog-height);
   max-width: calc(100vw - 32px);
@@ -157,10 +157,14 @@
   gap: 0.75rem;
   min-height: 3.1rem;
   padding: 0.45rem 0.75rem;
+  border-bottom: 0;
+}
+
+.provider-proxy-entry {
   border-bottom: 1px solid var(--pp-border);
 }
 
-.provider-proxy-row:last-child {
+.provider-proxy-entry:last-child {
   border-bottom: 0;
 }
 
@@ -208,6 +212,118 @@
   flex: none;
   align-items: center;
   gap: 0.3rem;
+}
+
+.provider-proxy-model-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.85rem 0.9rem 1rem;
+  border-top: 1px solid var(--pp-border);
+  background: color-mix(in srgb, var(--pp-focus) 4%, transparent);
+}
+
+.provider-proxy-model-panel h3 {
+  margin: 0;
+  color: var(--pp-text);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.provider-proxy-model-panel > .provider-proxy-help {
+  max-width: 70ch;
+}
+
+.provider-proxy-model-list {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: min(15rem, 34vh);
+  overflow: auto;
+  border: 1px solid var(--pp-border);
+  border-radius: 0.45rem;
+  background: var(--pp-base);
+}
+
+.provider-proxy-model-item {
+  border-bottom: 1px solid var(--pp-border);
+}
+
+.provider-proxy-model-item:last-child {
+  border-bottom: 0;
+}
+
+.provider-proxy-model-choice {
+  display: grid;
+  grid-template-columns: 1.1rem minmax(0, 0.8fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 0.3rem 0.55rem;
+  min-width: 0;
+  padding: 0.55rem 0.65rem;
+  color: var(--pp-text);
+  cursor: pointer;
+}
+
+.provider-proxy-model-choice input,
+.provider-proxy-cost-confirm input {
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--pp-focus);
+}
+
+.provider-proxy-model-choice input:focus-visible,
+.provider-proxy-cost-confirm input:focus-visible {
+  outline: 2px solid var(--pp-focus);
+  outline-offset: 2px;
+}
+
+.provider-proxy-model-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.provider-proxy-model-choice code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--pp-weak);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+}
+
+.provider-proxy-model-result {
+  display: block;
+  margin: 0 0 0.55rem 2.3rem;
+  padding-right: 0.65rem;
+  overflow-wrap: anywhere;
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
+.provider-proxy-model-result.is-success { color: var(--pp-success); }
+.provider-proxy-model-result.is-error { color: var(--pp-danger); }
+
+.provider-proxy-model-count {
+  margin: 0;
+  color: var(--pp-weak);
+  font-size: 0.77rem;
+}
+
+.provider-proxy-cost-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  color: var(--pp-text);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.provider-proxy-cost-confirm input {
+  flex: none;
+  margin: 0.05rem 0 0;
 }
 
 .provider-proxy-route-state {
@@ -322,6 +438,9 @@
   }
 
   .provider-proxy-row-actions {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
     flex-wrap: wrap;
     padding-top: 0.15rem;
   }

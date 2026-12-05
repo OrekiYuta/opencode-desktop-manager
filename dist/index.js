@@ -662,8 +662,8 @@ var createFusionPlugin = (blockDirect = () => false) => Plugin.define({
       log: debug,
       // These requests bypass OpenCode's session HTTP hooks. Check for every
       // attempt, including /meta, /auto, /models and retries.
-      fetchImpl: (input, init) => {
-        if (blockDirect()) return Promise.reject(new Error("Copilot Fusion direct requests are disabled by Provider Proxy"));
+      fetchImpl: async (input, init) => {
+        if (await blockDirect()) throw new Error("Copilot Fusion direct requests are disabled by Provider Proxy");
         return globalThis.fetch(input, init);
       }
     });
@@ -691,7 +691,7 @@ var createFusionPlugin = (blockDirect = () => false) => Plugin.define({
       return state2.metaById;
     };
     const credsAtSetup = await getCreds();
-    if (credsAtSetup && !blockDirect()) {
+    if (credsAtSetup && !await blockDirect()) {
       const meta = await router.getMeta(credsAtSetup.baseURL, credsAtSetup.token);
       state2.metaById = meta?.byId;
       if (meta && !meta.fusionOffered) {
@@ -792,14 +792,14 @@ var createFusionPlugin = (blockDirect = () => false) => Plugin.define({
       "http.request",
       async (event) => {
         const isFusion = event.model.providerID === PROVIDER_ID && event.model.id === MODEL_ID;
-        const assertAllowed = () => {
-          if (isFusion && blockDirect()) throw new Error("Copilot Fusion is unavailable while GitHub Copilot uses Provider Proxy; choose another model or disable its proxy");
+        const assertAllowed = async () => {
+          if (isFusion && await blockDirect()) throw new Error("Copilot Fusion is unavailable while GitHub Copilot uses Provider Proxy; choose another model or disable its proxy");
         };
-        assertAllowed();
+        await assertAllowed();
         try {
           if (event.model.providerID !== PROVIDER_ID) return;
           const cloned = await event.request.clone().json().catch(() => void 0);
-          assertAllowed();
+          await assertAllowed();
           if (typeof cloned !== "object" || cloned === null) {
             debug("copilot: request body was not JSON \u2014 leaving request unchanged");
             return;
@@ -828,7 +828,7 @@ var createFusionPlugin = (blockDirect = () => false) => Plugin.define({
             return;
           }
           const creds = await getCreds();
-          assertAllowed();
+          await assertAllowed();
           if (!creds) {
             warnOnce(
               "creds-missing",
@@ -855,7 +855,7 @@ var createFusionPlugin = (blockDirect = () => false) => Plugin.define({
           }
           const normalized = variant ?? "standard";
           const metaByIdLazy = state2.metaById ?? await getMetaById();
-          assertAllowed();
+          await assertAllowed();
           const resolved = resolveWireTier(normalized, metaByIdLazy);
           if (!resolved) {
             warnOnce(
@@ -900,13 +900,13 @@ var createFusionPlugin = (blockDirect = () => false) => Plugin.define({
           event.request = rewritten.request;
           debug(`fusion: ${normalized} -> ${entry.modelId}${resolved.degraded ? " (degraded: classic Auto tier)" : ""}`);
         } catch (error) {
-          assertAllowed();
+          await assertAllowed();
           warnOnce(
             "unexpected-fusion-error",
             `unexpected error in fusion routing \u2014 using the anchor model for this turn: ${error instanceof Error ? error.message : String(error)}`
           );
         } finally {
-          assertAllowed();
+          await assertAllowed();
         }
       },
       { providerID: PROVIDER_ID }
@@ -2984,8 +2984,13 @@ var state = {
     selectedProviders: { type: "array", items: { type: "string" } },
     providers: { type: "array", items: {
       type: "object",
-      properties: { id: { type: "string" }, name: { type: "string" }, available: { type: "boolean" } },
-      required: ["id", "name", "available"],
+      properties: {
+        id: { type: "string" },
+        name: { type: "string" },
+        available: { type: "boolean" },
+        models: { type: "array", items: { type: "object", properties: { id: { type: "string" }, name: { type: "string" } }, required: ["id", "name"], additionalProperties: false } }
+      },
+      required: ["id", "name", "available", "models"],
       additionalProperties: false
     } },
     testing: { type: "boolean" },
@@ -2993,6 +2998,16 @@ var state = {
   },
   required: ["recoveryRequired", "providersUnavailable", "proxyUrl", "selectedProviders", "providers", "testing", "lastTest"],
   additionalProperties: false
+};
+var modelTestResults = {
+  type: "array",
+  items: { type: "object", properties: {
+    modelID: { type: "string" },
+    ok: { type: "boolean" },
+    at: { type: "number" },
+    durationMs: { type: "number" },
+    message: { type: "string" }
+  }, required: ["modelID", "ok", "at", "durationMs", "message"], additionalProperties: false }
 };
 var ProviderProxyRpc = Rpc4.define({
   id: "provider-proxy",
@@ -3016,7 +3031,13 @@ var ProviderProxyRpc = Rpc4.define({
       properties: { providerID: { type: "string" } },
       required: ["providerID"],
       additionalProperties: false
-    }, output: testResult }
+    }, output: testResult },
+    testModels: { input: {
+      type: "object",
+      properties: { providerID: { type: "string" }, modelIDs: { type: "array", items: { type: "string" } } },
+      required: ["providerID", "modelIDs"],
+      additionalProperties: false
+    }, output: modelTestResults }
   }
 });
 
@@ -3196,6 +3217,33 @@ var ProviderProxyRelay = class {
   }
 };
 
+// src/provider-proxy/endpoint.ts
+function configuredBaseURL(settings) {
+  const value = settings?.baseURL;
+  if (typeof value !== "string") return void 0;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) return void 0;
+    return url.origin + url.pathname.replace(/\/$/, "");
+  } catch {
+    return void 0;
+  }
+}
+function providerEndpoints(providerID, providers, models) {
+  const provider = providers.find((item) => item.id === providerID);
+  if (!provider) return [];
+  const candidates = models.filter((model) => model.providerID === providerID && model.enabled !== false);
+  const endpoints = /* @__PURE__ */ new Set();
+  for (const model of candidates) {
+    const modelHasURL = model.settings?.baseURL !== void 0;
+    const providerHasURL = provider.settings?.baseURL !== void 0;
+    const endpoint = modelHasURL ? configuredBaseURL(model.settings) : providerHasURL ? configuredBaseURL(provider.settings) : providerID === "google" ? "https://generativelanguage.googleapis.com/v1beta" : void 0;
+    if (!endpoint) return [];
+    endpoints.add(endpoint);
+  }
+  return [...endpoints];
+}
+
 // src/provider-proxy/service.ts
 var DEFAULT_PROXY_URL = "http://proxy.emea.ibm.com:8080";
 var STORAGE_KEY2 = "provider-proxy/config";
@@ -3206,104 +3254,129 @@ function validate2(input) {
   const url = parseProxyUrl(input.proxyUrl);
   return { proxyUrl: url.origin, selectedProviders: [...new Set(input.selectedProviders)] };
 }
+async function bounded(promise, timeout) {
+  let timer;
+  try {
+    return await Promise.race([promise, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("timeout")), timeout);
+    })]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 var ProviderProxyService = class {
   ctx;
   config = { proxyUrl: DEFAULT_PROXY_URL, selectedProviders: [] };
-  hooks = /* @__PURE__ */ new Map();
-  guards = [];
+  registrations = [];
   configError = false;
-  targets = /* @__PURE__ */ new Map();
   testing = false;
   lastTest = null;
   relay = new ProviderProxyRelay(() => parseProxyUrl(this.config.proxyUrl), (id) => this.config.selectedProviders.includes(id));
   pending = Promise.resolve();
+  storagePending = Promise.resolve();
+  testSessions = /* @__PURE__ */ new Map();
   constructor(ctx) {
     this.ctx = ctx;
   }
   // Fusion's /meta, /models and /auto calls do not pass through session hooks.
-  blocksFusionDirect() {
+  async blocksFusionDirect() {
+    await this.refreshConfig();
     return this.configError || this.config.selectedProviders.includes("github-copilot");
   }
   async setup() {
-    try {
-      const saved = await this.ctx.storage.get(STORAGE_KEY2);
-      if (saved !== void 0) this.config = validate2(saved);
-    } catch {
-      this.configError = true;
-      console.error("[provider-proxy] Saved configuration is invalid or unavailable. Explicit recovery is required before sending model requests.");
-    }
+    await this.refreshConfig();
     await this.relay.start();
     try {
-      this.guards.push(await this.ctx.session.hook("model.request", (event) => {
-        if (this.configError) event.baseURL = this.relay.blockedURL();
+      this.registrations.push(await this.ctx.session.hook("model.request", async (event) => {
+        await this.refreshConfig();
+        const testSession = this.testSessions.get(event.sessionID);
+        if (this.configError) {
+          event.baseURL = this.relay.blockedURL();
+          return;
+        }
+        const id = event.model.providerID;
+        if (!this.config.selectedProviders.includes(id)) {
+          if (testSession) event.baseURL = this.relay.blockedURL();
+          return;
+        }
+        const base = event.baseURL;
+        if (!base) {
+          event.baseURL = this.relay.blockedURL();
+          return;
+        }
+        try {
+          const route = this.relay.register(id, base);
+          event.baseURL = route.baseURL;
+          for (const key of Object.keys(event.headers)) if (key.toLowerCase().startsWith("x-provider-proxy-")) delete event.headers[key];
+          Object.assign(event.headers, route.headers);
+          if (testSession && testSession.providerID === id && testSession.modelID === event.model.id) testSession.route = route;
+        } catch {
+          event.baseURL = this.relay.blockedURL();
+        }
       }));
-      this.guards.push(await this.ctx.session.hook("http.request", () => {
+      this.registrations.push(await this.ctx.session.hook("http.request", async (requestEvent) => {
+        await this.refreshConfig();
         if (this.configError) throw new Error("Provider Proxy settings are invalid or unavailable; explicit recovery is required");
+        if (requestEvent.sessionID && this.testSessions.has(requestEvent.sessionID)) {
+          const testSession = this.testSessions.get(requestEvent.sessionID);
+          const route = testSession.route;
+          const url = requestEvent.request.url;
+          const validURL = route && (url === route.baseURL || url.startsWith(route.baseURL.replace(/\/$/, "") + "/") || url.startsWith(route.baseURL + "?"));
+          if (!route || !validURL || requestEvent.model.providerID !== testSession.providerID || requestEvent.model.id !== testSession.modelID || Object.entries(route.headers).some(([name, value]) => requestEvent.request.headers.get(name) !== value)) {
+            throw new Error("Model test blocked because Provider Proxy routing could not be verified");
+          }
+          testSession.verified = true;
+        }
       }));
-      this.guards.push(await this.ctx.session.hook("experimental.ws.handshake", (event) => {
-        if (this.configError) event.url = this.relay.blockedURL().replace(/^http:/, "ws:");
+      this.registrations.push(await this.ctx.session.hook("experimental.ws.handshake", async (event) => {
+        await this.refreshConfig();
+        if (this.configError) {
+          event.url = this.relay.blockedURL().replace(/^http:/, "ws:");
+          return;
+        }
+        if (this.testSessions.has(event.sessionID) || this.config.selectedProviders.includes(event.model.providerID)) event.url = this.relay.blockedURL().replace(/^http:/, "ws:");
       }));
-      await this.addHooks(this.config.selectedProviders);
     } catch (error) {
       await this.dispose();
       throw error;
     }
     return () => this.dispose();
   }
+  withStorage(operation) {
+    const result = this.storagePending.then(operation);
+    this.storagePending = result.catch(() => {
+    });
+    return result;
+  }
+  refreshConfig() {
+    return this.withStorage(async () => {
+      try {
+        const saved = await this.ctx.storage.get(STORAGE_KEY2);
+        if (saved !== void 0) {
+          this.config = validate2(saved);
+          this.configError = false;
+        }
+      } catch {
+        if (!this.configError) console.error("[provider-proxy] Saved configuration is invalid or unavailable. Explicit recovery is required before sending model requests.");
+        this.configError = true;
+      }
+    });
+  }
   async dispose() {
-    const hooks = [...this.hooks.values()].flat().concat(this.guards);
-    this.hooks.clear();
-    this.guards = [];
+    const hooks = this.registrations;
+    this.registrations = [];
     for (const hook of hooks) await hook.dispose().catch(() => {
     });
-    this.targets.clear();
     await this.relay.close();
   }
-  async addHooks(ids) {
-    for (const id of ids) {
-      if (this.hooks.has(id)) continue;
-      const hook = await this.ctx.session.hook("model.request", (event) => {
-        if (!this.config.selectedProviders.includes(id) || event.model.providerID !== id) return;
-        const base = event.baseURL;
-        if (!base) {
-          event.baseURL = this.relay.blockedURL();
-          this.targets.delete(id);
-          return;
-        }
-        let route;
-        try {
-          route = this.relay.register(id, base);
-        } catch {
-          event.baseURL = this.relay.blockedURL();
-          this.targets.delete(id);
-          return;
-        }
-        this.targets.set(id, base);
-        event.baseURL = route.baseURL;
-        for (const key of Object.keys(event.headers)) if (key.toLowerCase().startsWith("x-provider-proxy-")) delete event.headers[key];
-        Object.assign(event.headers, route.headers);
-      }, { providerID: id });
-      try {
-        const ws = await this.ctx.session.hook("experimental.ws.handshake", (event) => {
-          if (this.config.selectedProviders.includes(id) && event.model.providerID === id) {
-            event.url = this.relay.blockedURL().replace(/^http:/, "ws:");
-          }
-        }, { providerID: id });
-        this.hooks.set(id, [hook, ws]);
-      } catch (error) {
-        await hook.dispose().catch(() => {
-        });
-        throw error;
-      }
-    }
-  }
   async getState() {
+    await this.refreshConfig();
     let providers = [];
     let providersUnavailable = false;
     try {
       const [result, models] = await Promise.all([this.ctx.provider.list(), this.ctx.model.list({ types: ["chat"] })]);
       const active = new Set(models.data.filter((model) => model.enabled !== false).map((model) => model.providerID));
-      providers = result.data.filter((provider) => provider.activation !== "disabled" && active.has(provider.id)).map((provider) => ({ id: provider.id, name: provider.name, available: true }));
+      providers = result.data.filter((provider) => provider.activation !== "disabled" && active.has(provider.id)).map((provider) => ({ id: provider.id, name: provider.name, available: true, models: models.data.filter((model) => model.providerID === provider.id && model.enabled !== false).map((model) => ({ id: model.id, name: model.name })) }));
     } catch {
       providersUnavailable = true;
     }
@@ -3311,32 +3384,13 @@ var ProviderProxyService = class {
   }
   configure(input) {
     const operation = this.pending.then(async () => {
+      await this.refreshConfig();
       if (this.configError) throw new Error("Provider Proxy settings require explicit recovery before saving");
       const next = validate2(input);
-      const added = [];
-      try {
-        for (const id of next.selectedProviders) if (!this.hooks.has(id)) {
-          await this.addHooks([id]);
-          added.push(id);
-        }
+      await this.withStorage(async () => {
         await this.ctx.storage.set(STORAGE_KEY2, { proxyUrl: next.proxyUrl, selectedProviders: next.selectedProviders });
-      } catch (error) {
-        for (const id of added) {
-          for (const hook of this.hooks.get(id) ?? []) await hook.dispose().catch(() => {
-          });
-          this.hooks.delete(id);
-        }
-        throw error;
-      }
-      this.config = next;
-      for (const [id, hooks] of this.hooks) {
-        if (!next.selectedProviders.includes(id)) {
-          this.hooks.delete(id);
-          this.targets.delete(id);
-          for (const hook of hooks) await hook.dispose().catch(() => {
-          });
-        }
-      }
+        this.config = next;
+      });
       this.lastTest = null;
       return this.getState();
     });
@@ -3349,11 +3403,12 @@ var ProviderProxyService = class {
       if (!this.configError) throw new Error("Provider Proxy recovery is not required");
       if (!input || input.confirm !== true) throw new Error("Provider Proxy reset requires confirmation");
       const next = { proxyUrl: DEFAULT_PROXY_URL, selectedProviders: [] };
-      await this.ctx.storage.set(STORAGE_KEY2, next);
-      this.config = next;
-      this.targets.clear();
+      await this.withStorage(async () => {
+        await this.ctx.storage.set(STORAGE_KEY2, next);
+        this.config = next;
+        this.configError = false;
+      });
       this.lastTest = null;
-      this.configError = false;
       return this.getState();
     });
     this.pending = operation.catch(() => {
@@ -3365,20 +3420,86 @@ var ProviderProxyService = class {
     if (this.testing) return { ok: false, at: Date.now(), message: "A connection test is already running." };
     this.testing = true;
     try {
-      const target = this.targets.get(input.providerID);
-      if (!this.config.selectedProviders.includes(input.providerID) || !target) {
-        return this.lastTest = { ok: false, at: Date.now(), message: "Select a provider and make a request to discover its HTTPS base URL before testing." };
+      await this.refreshConfig();
+      if (this.configError) return this.lastTest = { ok: false, at: Date.now(), message: "Provider Proxy settings require explicit recovery before testing." };
+      if (!this.config.selectedProviders.includes(input.providerID)) return this.lastTest = { ok: false, at: Date.now(), message: "Save this provider selection before testing." };
+      const [providerResult, modelResult] = await Promise.all([this.ctx.provider.list(), this.ctx.model.list({ types: ["chat"] })]);
+      const targets = providerEndpoints(input.providerID, providerResult.data, modelResult.data);
+      if (targets.length === 0) return this.lastTest = { ok: false, at: Date.now(), message: "Could not safely resolve an HTTPS endpoint from this provider\u2019s configuration. No connection was attempted." };
+      const proxy = parseProxyUrl(this.config.proxyUrl);
+      const failures = [];
+      for (const target of targets) {
+        try {
+          const socket = await connectTunnel(proxy, parseTarget(target));
+          socket.destroy();
+        } catch {
+          failures.push(target);
+        }
       }
-      try {
-        const socket = await connectTunnel(parseProxyUrl(this.config.proxyUrl), parseTarget(target));
-        socket.destroy();
-        return this.lastTest = { ok: true, at: Date.now(), message: "Proxy CONNECT and TLS handshake succeeded; no API request was sent." };
-      } catch {
-        return this.lastTest = { ok: false, at: Date.now(), message: "Proxy CONNECT or TLS handshake failed." };
-      }
+      return this.lastTest = failures.length === 0 ? { ok: true, at: Date.now(), message: `Proxy CONNECT and TLS succeeded for ${targets.length} configured endpoint${targets.length === 1 ? "" : "s"}. No model request was sent.` } : { ok: false, at: Date.now(), message: "Proxy CONNECT or TLS failed for one or more configured endpoints." };
     } finally {
       this.testing = false;
     }
+  }
+  async testModels(input) {
+    if (this.configError) throw new Error("Provider Proxy settings require explicit recovery before testing");
+    await this.refreshConfig();
+    if (this.configError) throw new Error("Provider Proxy settings require explicit recovery before testing");
+    if (!this.config.selectedProviders.includes(input.providerID)) throw new Error("Save the provider selection before testing models");
+    if (!Array.isArray(input.modelIDs) || input.modelIDs.length < 1 || input.modelIDs.length > 10 || input.modelIDs.some((id) => typeof id !== "string" || id.length > 256)) {
+      throw new Error("Select between one and ten models to test");
+    }
+    const inventory = await this.ctx.model.list({ types: ["chat"] });
+    const available = new Map(inventory.data.filter((model) => model.providerID === input.providerID && model.enabled !== false).map((model) => [model.id, model]));
+    const uniqueIDs = [...new Set(input.modelIDs)];
+    if (uniqueIDs.some((id) => !available.has(id))) throw new Error("One or more selected models are unavailable");
+    const results = [];
+    for (const modelID of uniqueIDs) {
+      const started = Date.now();
+      let sessionID;
+      let generationDone = false;
+      let sessionRemoved = false;
+      const releaseGuard = () => {
+        if (sessionID && generationDone && sessionRemoved) this.testSessions.delete(sessionID);
+      };
+      try {
+        const session = await this.ctx.session.create({
+          title: "Provider Proxy model test",
+          model: { id: modelID, providerID: input.providerID }
+        });
+        sessionID = session.id;
+        this.testSessions.set(sessionID, { providerID: input.providerID, modelID, verified: false });
+        const generation = this.ctx.session.generate({ sessionID, prompt: "Reply with exactly: PROVIDER_PROXY_OK" }).finally(() => {
+          generationDone = true;
+          releaseGuard();
+        });
+        const response = await bounded(generation, 3e4);
+        const verified = this.testSessions.get(sessionID)?.verified === true;
+        const passed = verified && response.text.includes("PROVIDER_PROXY_OK");
+        results.push({ modelID, ok: passed, at: Date.now(), durationMs: Date.now() - started, message: passed ? "Model returned the expected test response through the proxy." : verified ? "Model responded, but did not return the expected test marker." : "Model routing through Provider Proxy could not be verified." });
+      } catch {
+        results.push({ modelID, ok: false, at: Date.now(), durationMs: Date.now() - started, message: "Model request failed, timed out, or was blocked by Provider Proxy." });
+        if (sessionID) await bounded(this.ctx.session.interrupt({ sessionID }), 3e3).catch(() => {
+        });
+      } finally {
+        if (sessionID) {
+          try {
+            const removal = this.ctx.session.remove({ sessionID }).then(() => {
+              sessionRemoved = true;
+              releaseGuard();
+            });
+            await bounded(removal, 3e3);
+          } catch {
+            const result = results[results.length - 1];
+            if (result) {
+              result.ok = false;
+              result.message = "Temporary session cleanup failed; the session remains guarded.";
+            }
+          }
+        }
+      }
+    }
+    return results;
   }
 };
 
@@ -3406,7 +3527,8 @@ var index_default = Plugin2.define({
       getState: async () => providerProxy.getState(),
       configure: async (input) => providerProxy.configure(input),
       reset: async (input) => providerProxy.reset(input),
-      testConnection: async (input) => providerProxy.testConnection(input)
+      testConnection: async (input) => providerProxy.testConnection(input),
+      testModels: async (input) => providerProxy.testModels(input)
     });
     const workbuddy = new WorkBuddyService(ctx);
     await ctx.rpc.register(WorkBuddyRpc, {

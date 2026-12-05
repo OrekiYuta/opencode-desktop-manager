@@ -36,10 +36,10 @@ function Fixture() {
     proxyUrl: "http://proxy.emea.ibm.com:8080",
     selectedProviders: params.has("missing") ? ["anthropic", "disabled-provider", "removed-provider"] : ["anthropic"],
     providers: params.has("inventory-error") ? [] : [
-      { id: "google", name: "Google Gemini", available: true },
-      { id: "anthropic", name: "Anthropic", available: true },
-      { id: "openai", name: "OpenAI", available: true },
-      { id: "disabled-provider", name: "Unavailable provider", available: false },
+      { id: "google", name: "Google Gemini", available: true, models: [{ id: "gemini-2.5-flash", name: "Gemini 2.5 Flash" }, { id: "gemini-2.5-pro", name: "Gemini 2.5 Pro" }] },
+      { id: "anthropic", name: "Anthropic", available: true, models: Array.from({ length: 12 }, (_, index) => ({ id: `claude-model-${index + 1}`, name: `Claude model ${index + 1}` })) },
+      { id: "openai", name: "OpenAI", available: true, models: [{ id: "gpt-4.1", name: "GPT-4.1" }, { id: "gpt-4.1-mini", name: "GPT-4.1 mini" }] },
+      { id: "disabled-provider", name: "Unavailable provider", available: false, models: [] },
     ],
     testing: false,
     lastTest: null,
@@ -74,6 +74,13 @@ function Fixture() {
         saved = { ...saved, lastTest: result }
         return result
       },
+      testModels: async ({ providerID, modelIDs }: { providerID: string; modelIDs: string[] }) => modelIDs.map((modelID, index) => ({
+        modelID,
+        ok: !params.has("model-error") || index > 0,
+        at: Date.now(),
+        durationMs: 120 + index * 35,
+        message: !params.has("model-error") || index > 0 ? `Mock response for ${providerID} matched the fixed test prompt; no request sent.` : "Mock model test failed; no request sent.",
+      })),
     }) },
     system: { openExternal: async (url: string) => setExternal(url) },
     ui: {
@@ -96,7 +103,7 @@ function Fixture() {
   return (
     <main>
       <h1>Provider Proxy · isolated fixture</h1>
-      <p>All settings and connection tests are mocked locally. Resize the window to inspect the layout.</p>
+      <p>All settings and tests are mocked locally; model tests do not send requests. Resize the window to inspect the layout.</p>
       <button type="button" class="fixture-button" onClick={() => open()}>Open Provider Proxy</button>
       <Show when={dialog()}>{(content) => content()()}</Show>
       <output>External link requested (not opened): {external()}</output>
