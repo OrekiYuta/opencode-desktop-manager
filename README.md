@@ -12,6 +12,7 @@ Personal enhancements for OpenCode Desktop that make everyday use smoother. Buil
 - **Model Availability Tester** — Measure latency and availability of enabled models in Model Settings.
 - **Right Phrase** — Generate English phrasing and reply drafts from the titlebar.
 - **New Window** — Open another desktop window using the app's native menu action on macOS and shortcut on Windows/Linux.
+- **Dock Window** — Move the current window to the top-left corner of the primary display.
 - **Provider Proxy** — Select providers whose model requests should use an HTTP CONNECT proxy.
 
 ## Installation
