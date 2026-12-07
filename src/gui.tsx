@@ -40,6 +40,8 @@ import { WorkBuddyRpc, type WorkBuddySummaryResult } from "./workbuddy/rpc"
 import { WorkBuddyDialog } from "./workbuddy/dialog"
 import { newWindowHandoff, newWindowMessages, setupNewWindow } from "./new-window"
 import { setupNewWindowMain } from "./new-window/main"
+import { setupDockWindow, dockWindowMessages } from "./dock-window"
+import { setupDockWindowMain } from "./dock-window/main"
 import workbuddyCss from "./workbuddy/workbuddy.css?inline"
 import providerProxyCss from "./provider-proxy/provider-proxy.css?inline"
 import { setupProviderProxy } from "./provider-proxy/ui"
@@ -47,7 +49,10 @@ import { setupProviderProxy } from "./provider-proxy/ui"
 const PAGE_SIZE = 100
 
 const definition = Plugin.define({
-  main: setupNewWindowMain,
+  main: (ctx) => {
+    setupNewWindowMain(ctx)
+    setupDockWindowMain(ctx)
+  },
   i18n: {
     en: {
       "command.group": "Session Manager",
@@ -56,6 +61,7 @@ const definition = Plugin.define({
       "command.clear": "Clear unfavorited sessions",
       "command.openManager": "Open Session Manager",
       ...newWindowMessages,
+      ...dockWindowMessages,
       "command.openCopilotUsage": "Open GitHub Copilot Usage",
       "usage.title": "GitHub Copilot Usage",
       "usage.description": "Account-wide Copilot usage",
@@ -192,6 +198,7 @@ const definition = Plugin.define({
     ctx.add(Style, workbuddyCss)
     ctx.add(Style, providerProxyCss)
     setupNewWindow(ctx)
+    setupDockWindow(ctx)
 
     setupModelTester(ctx)
     setupRightPhrase(ctx)
