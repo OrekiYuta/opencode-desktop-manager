@@ -17,8 +17,6 @@ export function setupDockWindow(ctx: SetupContext<{}>) {
     }
   }
 
-  if (ctx.desktop?.os !== "windows") return
-
   ctx.add(TitlebarItem, (): TitlebarItem => ({
     id: "dock-window",
     label: ctx.t("action.dockWindow"),
