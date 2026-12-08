@@ -44,6 +44,7 @@ import { setupDockWindow, dockWindowMessages } from "./dock-window"
 import { setupDockWindowMain } from "./dock-window/main"
 import workbuddyCss from "./workbuddy/workbuddy.css?inline"
 import providerProxyCss from "./provider-proxy/provider-proxy.css?inline"
+import titlebarLayoutCss from "./titlebar-layout.css?inline"
 import { setupProviderProxy } from "./provider-proxy/ui"
 
 const PAGE_SIZE = 100
@@ -197,12 +198,15 @@ const definition = Plugin.define({
     ctx.add(Style, diagnosticsCss)
     ctx.add(Style, workbuddyCss)
     ctx.add(Style, providerProxyCss)
-    setupNewWindow(ctx)
+    // Last, so its footer layout overrides the per-button spacing above.
+    ctx.add(Style, titlebarLayoutCss)
+    // Setup order defines the left-to-right, top-to-bottom titlebar order.
     setupDockWindow(ctx)
+    setupNewWindow(ctx)
 
     setupModelTester(ctx)
-    setupRightPhrase(ctx)
     setupProviderProxy(ctx)
+    setupRightPhrase(ctx)
 
     const builtinServer = () => ctx.servers.list().map((id) => ctx.servers.get(id)).find((server) => server?.builtin)
     const pinned = () => ctx.stores.state.value.pinned
@@ -588,18 +592,6 @@ const definition = Plugin.define({
       return "WorkBuddy Usage"
     })
 
-    ctx.add(TitlebarItem, (): TitlebarItem => ({
-      id: "workbuddy-usage",
-      label: workbuddyUsageTitlebarLabel(),
-      title: "opencode-desktop-manager: Open WorkBuddy Usage",
-      icon: "brain",
-      pressed: workbuddyOpen(),
-      run: () => {
-        if (workbuddyOpen()) workbuddyDialog?.close()
-        else openWorkbuddy()
-      },
-    }))
-
     const [usageOpen, setUsageOpen] = createSignal(false)
     const [cachedUsageResult, setCachedUsageResult] = createSignal<UsageResult>()
     let usageDialog: DialogHandle | undefined
@@ -655,6 +647,19 @@ const definition = Plugin.define({
       run: () => {
         if (usageOpen()) usageDialog?.close()
         else openUsage()
+      },
+    }))
+
+    // Registered after GitHub Copilot Usage so it sits last in the titlebar.
+    ctx.add(TitlebarItem, (): TitlebarItem => ({
+      id: "workbuddy-usage",
+      label: workbuddyUsageTitlebarLabel(),
+      title: "opencode-desktop-manager: Open WorkBuddy Usage",
+      icon: "brain",
+      pressed: workbuddyOpen(),
+      run: () => {
+        if (workbuddyOpen()) workbuddyDialog?.close()
+        else openWorkbuddy()
       },
     }))
 

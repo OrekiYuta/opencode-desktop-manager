@@ -1,0 +1,22 @@
+/* OpenCode Desktop Manager: wrap the vertical sidebar's plugin titlebar
+ * buttons into as many columns as fit (two when the sidebar is wide enough,
+ * otherwise one per row). Applies only to a footer that contains this
+ * plugin's buttons; other footers keep the host's default single-column
+ * layout. Requires the host's internal data-slot attributes (verified against
+ * OpenCode Desktop 2.4.5 and 2.4.6). */
+
+[data-slot="vertical-tabs-footer"]:has(
+  > [data-slot="titlebar-update"] > button[aria-label^="opencode-desktop-manager: "]
+) {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 10px 16px;
+}
+
+[data-slot="vertical-tabs-footer"] > [data-slot="titlebar-update"]:has(
+  > button[aria-label^="opencode-desktop-manager: "]
+) {
+  flex: 0 0 auto;
+  margin: 0;
+}
