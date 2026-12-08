@@ -111,12 +111,10 @@ const definition = Plugin.define({
       "settings.recent": "Recent sessions",
       "settings.filter": "Filter sessions",
       "settings.refresh": "Refresh",
-      "settings.loadMore": "Load more",
-      "settings.moreSessions": "More sessions",
       "settings.loading": "Loading sessions…",
       "settings.emptyPinned": "No favorites yet. Use ☆ in a session header to save it here.",
       "settings.emptyRecent": "No matching unfavorited sessions.",
-      "settings.notLoaded": "Not in the loaded recent sessions; it may be archived or older.",
+      "settings.notLoaded": "Not in the loaded sessions; it may be archived or deleted.",
       "settings.untitled": "Untitled session",
       "settings.updated": "Updated {{date}}",
       "settings.otherServer": "Saved on another server; click to open.",
@@ -802,7 +800,6 @@ const definition = Plugin.define({
     function ManagerPage(props: { dialog: DialogHandle }) {
       const ui = ctx.ui
       const [sessions, setSessions] = createSignal<SessionInfo[]>([])
-      const [nextCursor, setNextCursor] = createSignal<string | undefined>()
       const [loading, setLoading] = createSignal(false)
       const [error, setError] = createSignal(false)
       const [query, setQuery] = createSignal("")
@@ -851,38 +848,50 @@ const definition = Plugin.define({
         }
       }
 
-      async function loadSessions(append: boolean) {
+      async function loadSessions() {
         controller?.abort()
         const currentController = new AbortController()
         controller = currentController
         setLoading(true)
         setError(false)
-        const detailsLoaded = append ? Promise.resolve() : loadProjectDetails(currentController.signal)
 
         try {
-          const cursor = append ? nextCursor() : undefined
-          const page = await ctx.client.session.list(
-            {
-              parentID: null,
-              archived: false,
-              limit: PAGE_SIZE,
-              order: "desc",
-              ...(cursor ? { cursor } : {}),
-            },
-            { signal: currentController.signal },
-          )
-          if (currentController.signal.aborted) return
+          const collected: SessionInfo[] = []
+          const seen = new Set<string>()
+          const seenCursors = new Set<string>()
+          let cursor: string | undefined
 
-          setSessions((previous) => {
-            if (!append) return page.data
-            const ids = new Set(previous.map((item) => item.id))
-            return [...previous, ...page.data.filter((item) => !ids.has(item.id))]
-          })
-          setNextCursor(page.cursor.next ?? undefined)
+          // Load every page up front so the manager always shows all sessions.
+          while (true) {
+            const page = await ctx.client.session.list(
+              {
+                parentID: null,
+                archived: false,
+                limit: PAGE_SIZE,
+                order: "desc",
+                ...(cursor ? { cursor } : {}),
+              },
+              { signal: currentController.signal },
+            )
+            if (currentController.signal.aborted) return
+
+            for (const session of page.data) {
+              if (seen.has(session.id)) continue
+              seen.add(session.id)
+              collected.push(session)
+            }
+
+            const next = page.cursor.next ?? undefined
+            if (!next || seenCursors.has(next)) break
+            seenCursors.add(next)
+            cursor = next
+          }
+
+          setSessions(collected)
+          await loadProjectDetails(currentController.signal)
         } catch {
           if (!currentController.signal.aborted) setError(true)
         } finally {
-          await detailsLoaded
           if (controller === currentController) {
             controller = undefined
             setLoading(false)
@@ -890,9 +899,9 @@ const definition = Plugin.define({
         }
       }
 
-      onMount(() => void loadSessions(false))
+      onMount(() => void loadSessions())
       onCleanup(() => controller?.abort())
-      createEffect(on(refreshVersion, () => void loadSessions(false), { defer: true }))
+      createEffect(on(refreshVersion, () => void loadSessions(), { defer: true }))
 
       const normalizedQuery = () => query().trim().toLocaleLowerCase()
       createEffect(on(normalizedQuery, () => setSearchCollapsedProjects([]), { defer: true }))
@@ -1008,7 +1017,7 @@ const definition = Plugin.define({
             </ui.Button>
             <ui.Button
               variant="neutral"
-              onClick={() => void loadSessions(false)}
+              onClick={() => void loadSessions()}
               disabled={loading()}
               busy={loading()}
             >
@@ -1158,18 +1167,6 @@ const definition = Plugin.define({
                   </ProjectGroupSection>
                 )}
               </For>
-              <Show when={nextCursor()}>
-                <ui.SettingsRow title={ctx.t("settings.moreSessions")}>
-                  <ui.Button
-                    variant="ghost"
-                    onClick={() => void loadSessions(true)}
-                    disabled={loading()}
-                    busy={loading()}
-                  >
-                    {ctx.t("settings.loadMore")}
-                  </ui.Button>
-                </ui.SettingsRow>
-              </Show>
             </ui.SettingsSection>
           </div>
         </div>
