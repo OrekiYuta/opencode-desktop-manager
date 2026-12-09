@@ -172,7 +172,25 @@ function datesForCategory(
     ...(needsPaid ? paidPackages ?? [] : []),
     ...(needsFree ? freePackages ?? [] : []),
   ].filter((pkg) => pkg && selectedCodes.has(pkg.PackageCode))
-  const expiryValues = datePackages.map((pkg) => pkg.DeductionEndTime || pkg.ExpiredTime || pkg.CycleEndTime)
+  // The official client excludes exhausted grants (remaining 0) from the
+  // nearest-expiry calculation: a depleted package has nothing left to expire.
+  // Remaining capacity comes from the date package itself when present, or
+  // falls back to the resource summary totals for the same package code.
+  const remainingByCode = new Map<string, number>()
+  for (const pkg of packages) {
+    const code = typeof pkg?.PackageCode === "string" ? pkg.PackageCode : null
+    const remaining = pkg ? resourceCapacity(pkg.CycleRemainCapacity) : null
+    if (!code || remaining === null) continue
+    remainingByCode.set(code, (remainingByCode.get(code) ?? 0) + remaining)
+  }
+  const liveDatePackages = datePackages.filter((pkg) => {
+    const own = resourceCapacity(pkg?.CycleRemainCapacity)
+    if (own !== null) return own > 0
+    const code = typeof pkg?.PackageCode === "string" ? pkg.PackageCode : null
+    const remaining = code !== null ? remainingByCode.get(code) : undefined
+    return remaining === undefined || remaining > 0
+  })
+  const expiryValues = liveDatePackages.map((pkg) => pkg.DeductionEndTime || pkg.ExpiredTime || pkg.CycleEndTime)
   // The official desktop client treats CycleEndTime as the next instant after
   // a cycle boundary (+1 second) when it constructs refreshAt. It explicitly
   // hides refresh dates for activity/bonus package codes, including rewards.

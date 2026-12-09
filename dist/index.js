@@ -1931,7 +1931,21 @@ function datesForCategory(summary, packages, codes, paidPackages, freePackages, 
     ...needsPaid ? paidPackages ?? [] : [],
     ...needsFree ? freePackages ?? [] : []
   ].filter((pkg) => pkg && selectedCodes.has(pkg.PackageCode));
-  const expiryValues = datePackages.map((pkg) => pkg.DeductionEndTime || pkg.ExpiredTime || pkg.CycleEndTime);
+  const remainingByCode = /* @__PURE__ */ new Map();
+  for (const pkg of packages) {
+    const code = typeof pkg?.PackageCode === "string" ? pkg.PackageCode : null;
+    const remaining = pkg ? resourceCapacity(pkg.CycleRemainCapacity) : null;
+    if (!code || remaining === null) continue;
+    remainingByCode.set(code, (remainingByCode.get(code) ?? 0) + remaining);
+  }
+  const liveDatePackages = datePackages.filter((pkg) => {
+    const own = resourceCapacity(pkg?.CycleRemainCapacity);
+    if (own !== null) return own > 0;
+    const code = typeof pkg?.PackageCode === "string" ? pkg.PackageCode : null;
+    const remaining = code !== null ? remainingByCode.get(code) : void 0;
+    return remaining === void 0 || remaining > 0;
+  });
+  const expiryValues = liveDatePackages.map((pkg) => pkg.DeductionEndTime || pkg.ExpiredTime || pkg.CycleEndTime);
   const refreshValues = showRefresh ? datePackages.map((pkg) => {
     const cycleEnd = billingDate(pkg.CycleEndTime);
     return cycleEnd ? Date.parse(cycleEnd) + 1e3 : null;

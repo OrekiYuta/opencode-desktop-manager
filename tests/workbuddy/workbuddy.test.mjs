@@ -256,6 +256,32 @@ test("unknown, separately labeled, missing and malformed category data fail clos
   assert.equal(invalidTotal.baseCredits.remaining, 10)
 })
 
+test("exhausted packages are excluded from the nearest expiry date", async () => {
+  const service = await createService({ connection: {} }, async (url, options) => {
+    if (url.endsWith("get-user-resource-summary")) {
+      return response({ code: 0, data: { Packages: [
+        { PackageCode: "TCACA_code_007_nzdH5h4Nl0", CycleRemainCapacity: "0", CycleTotalCapacity: "300", CycleUsedCapacity: "300" },
+        { PackageCode: "TCACA_code_029_6wCGEWquYy", CycleRemainCapacity: "1320.88", CycleTotalCapacity: "1500", CycleUsedCapacity: "179.12" },
+      ] } })
+    }
+    if (url.endsWith("get-user-resource-free-packages")) {
+      const body = JSON.parse(options.body)
+      const dates = new Map([
+        ["TCACA_code_007_nzdH5h4Nl0", { CycleEndTime: "2026-12-09T05:11:52.000Z", DeductionEndTime: "2026-12-09T05:11:52.000Z" }],
+        ["TCACA_code_029_6wCGEWquYy", { CycleEndTime: "2027-01-02T05:02:33.000Z", DeductionEndTime: "2027-01-02T05:02:33.000Z" }],
+      ])
+      return response({ code: 0, data: { TotalCount: body.PackageCodes.length, Accounts:
+        body.PackageCodes.map((PackageCode) => ({ PackageCode, ...dates.get(PackageCode) })),
+      } })
+    }
+    return response({ code: -1 }, 404)
+  })
+  const result = await service.fetchResourceSummary("example-token", "example-uid")
+  // The depleted 2026-12-09 grant has nothing left to expire; the official
+  // client therefore reports the earliest live grant instead.
+  assert.equal(result.rewardCredits.earliestExpiry, "2027-01-02T05:02:33.000Z")
+})
+
 test("missing, invalid or overflowing cycle totals stay unavailable", async () => {
   for (const totals of [[undefined], ["bad"], ["1e308", "1e308"]]) {
     const service = await createService({ connection: {} }, async () => response({ code: 0, data: {
