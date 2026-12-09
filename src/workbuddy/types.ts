@@ -17,6 +17,8 @@ export interface WorkBuddyAccount {
    */
   baseCredits?: WorkBuddyCreditSummary | null
   rewardCredits?: WorkBuddyCreditSummary | null
+  /** Per-grant reward records, when the billing package endpoint is available. */
+  rewardCreditPackages?: { valid: WorkBuddyCreditPackage[] | null; expired: WorkBuddyCreditPackage[] | null } | null
   monthlyGrant: number | null
   bonusRewards: number | null
   recentUsed: number | null
@@ -34,6 +36,13 @@ export interface WorkBuddyCreditSummary {
   nextRefresh: string | null
   /** ISO date/time if the upstream package contract supplies one; otherwise null. */
   earliestExpiry: string | null
+}
+
+export interface WorkBuddyCreditPackage {
+  remaining: number | null
+  used: number | null
+  expiresAt: string | null
+  source: string
 }
 
 export interface WorkBuddyCheckinResult {

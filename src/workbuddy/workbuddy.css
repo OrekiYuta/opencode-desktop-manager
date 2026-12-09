@@ -33,6 +33,42 @@
   padding: 4px;
 }
 
+[data-slot="dialog-header"]:has(> .wb-header-actions) {
+  --wb-border: var(--border-base, color-mix(in srgb, currentColor 30%, transparent));
+  --wb-surface: var(--surface-raised-base, transparent);
+  --wb-text-main: var(--text-base, inherit);
+  --wb-text-muted: var(--text-weak, inherit);
+  --wb-success: var(--text-base, currentColor);
+  --wb-success-bg: color-mix(in srgb, currentColor 6%, transparent);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+[data-slot="dialog-header"]:has(> .wb-header-actions) > [data-slot="dialog-title-group"] {
+  order: 0;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+[data-slot="dialog-header"] > .wb-header-actions {
+  order: 1;
+  min-width: 0;
+}
+
+[data-slot="dialog-header"]:has(> .wb-header-actions) > [data-slot="dialog-close-button"] {
+  order: 2;
+  margin-inline: 0 -2px;
+}
+
+[data-slot="dialog-header"] .wb-checkin-banner {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  gap: 12px;
+}
+
 /* Single batch check-in bar */
 .wb-checkin-banner {
   background: var(--wb-surface);
@@ -120,6 +156,7 @@
 }
 
 .wb-account-card {
+  container-type: inline-size;
   background: var(--wb-surface);
   border: 1px solid var(--wb-border);
   border-radius: 10px;
@@ -140,6 +177,7 @@
   gap: 12px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--wb-border);
+  flex-wrap: wrap;
 }
 
 .wb-avatar {
@@ -161,6 +199,16 @@
 .wb-account-info {
   min-width: 0;
   flex: 1;
+}
+
+.wb-gas-header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-inline-start: auto;
+  min-width: 0;
 }
 
 .wb-name-row {
@@ -359,17 +407,130 @@
   font-size: 12px;
 }
 
-/* Check-in streak bar inside card */
-.wb-gas-station {
-  background: var(--wb-panel);
+.wb-reward-details {
+  margin-top: 12px;
+  overflow: clip;
   border: 1px solid var(--wb-border);
-  border-radius: 6px;
-  padding: 10px 12px;
+  border-radius: 9px;
+  background: color-mix(in srgb, currentColor 2%, transparent);
+}
+
+.wb-reward-details-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  flex-wrap: wrap;
+  padding: 12px 14px 8px;
+}
+
+.wb-reward-details-head h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--wb-text-main);
+}
+
+.wb-reward-details-head p {
+  margin: 3px 0 0;
+  color: var(--wb-text-muted);
+  font-size: 11px;
+}
+
+.wb-reward-tabs {
+  display: flex;
+  width: fit-content;
+  max-width: calc(100% - 28px);
+  gap: 3px;
+  margin: 0 14px;
+  padding: 3px;
+  border-radius: 7px;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+
+.wb-reward-tab {
+  min-width: 96px;
+  min-height: 30px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--wb-text-muted);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.wb-reward-tab[aria-selected="true"] {
+  background: var(--wb-surface);
+  color: var(--wb-text-main);
+  outline: 1px solid var(--wb-border);
+  outline-offset: -1px;
+}
+
+.wb-reward-tab:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.wb-reward-panel {
+  padding: 5px 14px 10px;
+}
+
+.wb-reward-panel:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.wb-reward-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wb-reward-record {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 14px;
+  padding: 11px 2px;
+  border-bottom: 1px solid var(--wb-border);
+}
+
+.wb-reward-record:last-child {
+  border-bottom: 0;
+}
+
+.wb-reward-name {
+  min-width: 0;
+  color: var(--wb-text-main);
+  font-size: 12px;
+}
+
+.wb-reward-remaining {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  color: var(--wb-text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.wb-reward-remaining strong {
+  color: var(--wb-text-main);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-reward-meta {
+  color: var(--wb-text-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.wb-reward-empty {
+  display: grid;
+  min-height: 112px;
+  place-items: center;
+  color: var(--wb-text-muted);
+  font-size: 12px;
 }
 
 .wb-gas-title {
@@ -394,29 +555,14 @@
   border: 1px solid var(--wb-accent-border);
 }
 
-.wb-gas-desc {
-  font-size: 11px;
-  color: var(--wb-text-muted);
-  margin-top: 2px;
-}
-
-.wb-gas-status {
+.wb-gas-status-text {
   font-size: 12px;
   font-weight: 500;
   color: var(--wb-success);
 }
 
-.wb-gas-status.pending {
+.wb-gas-status-text.pending {
   color: var(--wb-accent);
-}
-
-.wb-card-footer {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-  color: var(--wb-text-subtle);
-  border-top: 1px solid var(--wb-border);
-  padding-top: 8px;
 }
 
 /* Match the Session Manager's centered, spacious host dialog. */
@@ -440,10 +586,17 @@
 
 @media (max-width: 520px) {
   .wb-checkin-banner { align-items: flex-start; flex-wrap: wrap; }
+  [data-slot="dialog-header"] > .wb-header-actions { order: 3; flex-basis: 100%; }
   .wb-stats-grid { grid-template-columns: 1fr; }
   .wb-meta-row, .wb-account-title { overflow-wrap: anywhere; }
-  .wb-card-footer { flex-wrap: wrap; }
   .wb-credit-category-meta { flex-direction: column; }
+}
+
+@container (max-width: 560px) {
+  .wb-card-header { align-items: flex-start; }
+  .wb-gas-header { flex-basis: 100%; justify-content: flex-start; margin-inline-start: 52px; }
+  .wb-reward-record { grid-template-columns: minmax(0, 1fr); }
+  .wb-reward-remaining { grid-column: auto; grid-row: auto; }
 }
 
 .wb-empty-state {

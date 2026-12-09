@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WorkBuddy credit details — layout preview</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: Inter, "Segoe UI", "Microsoft YaHei", sans-serif;
+      color: #202a27;
+      background: #edf6ef;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+      --ink: #202a27;
+      --muted: #78827e;
+      --line: #e5eae7;
+      --accent: #087c67;
+      --accent-soft: #e5f4ed;
+      --paper: #fff;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; min-width: 320px; padding: 38px 24px; }
+    button { font: inherit; }
+    .frame { width: min(100%, 1000px); margin-inline: auto; }
+    .eyebrow { margin: 0 0 10px 4px; color: #78827e; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+    .account-card { overflow: clip; border: 1px solid #dfe8e2; border-radius: 18px; background: var(--paper); box-shadow: 0 16px 48px rgb(34 66 51 / 8%); }
+    .account-head { display: flex; align-items: center; gap: 14px; padding: 22px 26px; border-bottom: 1px solid var(--line); }
+    .avatar { display: grid; width: 44px; aspect-ratio: 1; flex: none; place-items: center; border: 1px solid #e4e9e6; border-radius: 13px; background: linear-gradient(145deg, #f8f6ff, #e8f7f1); font-size: 22px; }
+    .account-id { min-width: 0; font-size: 15px; font-weight: 650; letter-spacing: .01em; }
+    .gas-status { display: inline-flex; align-items: center; gap: 10px; min-height: 38px; margin-inline-start: auto; padding: 6px 12px; border: 1px solid #dce8e1; border-radius: 999px; background: #f7fbf8; color: #52635b; font-size: 12px; white-space: nowrap; }
+    .gas-title { color: #31433b; font-weight: 650; }
+    .streak { padding: 4px 8px; border-radius: 999px; background: #fff2df; color: #955311; font-weight: 600; }
+    .claimed { color: var(--accent); font-weight: 600; }
+
+    .credit-total { display: flex; align-items: baseline; gap: 10px; padding: 24px 28px 20px; }
+    .credit-total strong { font-size: clamp(32px, 5vw, 44px); line-height: 1; letter-spacing: -.045em; font-variant-numeric: tabular-nums; }
+    .credit-total span { color: var(--muted); font-size: 14px; }
+    .category-totals { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 0 28px 22px; }
+    .category-total { display: grid; gap: 6px; }
+    .category-total span { color: var(--muted); font-size: 13px; }
+    .category-total strong { font-size: 22px; font-variant-numeric: tabular-nums; }
+
+    .overview { margin: 0 28px 28px; padding-top: 20px; border-top: 1px solid var(--line); }
+    .overview-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+    .overview-heading h1 { margin: 0; font-size: 18px; letter-spacing: -.02em; }
+    .overview-heading p { margin: 0; color: var(--muted); font-size: 12px; }
+    .credit-block { padding: 14px 0; }
+    .credit-block + .credit-block { border-top: 1px solid var(--line); }
+    .block-top { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+    .block-top h2 { margin: 0; font-size: 14px; font-weight: 650; }
+    .block-number { color: var(--muted); font-size: 13px; white-space: nowrap; }
+    .block-number strong { color: var(--ink); font-size: 16px; font-variant-numeric: tabular-nums; }
+    .block-meta { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px 14px; margin-top: 7px; color: var(--muted); font-size: 12px; }
+    progress { display: block; width: 100%; height: 7px; margin-top: 10px; overflow: hidden; border: 0; border-radius: 999px; appearance: none; background: #edf0ee; }
+    progress::-webkit-progress-bar { border-radius: 999px; background: #edf0ee; }
+    progress::-webkit-progress-value { border-radius: 999px; background: var(--accent); }
+    progress::-moz-progress-bar { border-radius: 999px; background: var(--accent); }
+
+    .detail-shell { margin-top: 18px; overflow: clip; border: 1px solid #e8eeea; border-radius: 13px; background: #fcfdfc; }
+    .detail-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 18px 12px; }
+    .detail-head h3 { margin: 0; font-size: 14px; }
+    .detail-head p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+    .tabs { display: inline-flex; gap: 3px; margin: 0 18px; padding: 4px; border-radius: 9px; background: #f0f3f1; }
+    .tab { min-height: 32px; min-width: 112px; padding: 5px 13px; border: 0; border-radius: 7px; background: transparent; color: #68736e; cursor: pointer; font-size: 12px; }
+    .tab[aria-selected="true"] { background: white; color: #26332d; box-shadow: 0 1px 3px rgb(24 43 33 / 9%); font-weight: 650; }
+    .tab:focus-visible { outline: 2px solid #087c67; outline-offset: 2px; }
+    .panel { padding: 8px 18px 16px; }
+    .record-list { margin: 0; padding: 0; list-style: none; }
+    .record { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; padding: 13px 2px; border-bottom: 1px solid #edf0ee; }
+    .record:last-child { border-bottom: 0; }
+    .record-name { min-width: 0; font-size: 13px; font-weight: 620; }
+    .record-balance { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--muted); font-size: 12px; white-space: nowrap; }
+    .record-balance strong { color: var(--ink); font-size: 15px; font-variant-numeric: tabular-nums; }
+    .record-meta { color: var(--muted); font-size: 12px; }
+    .empty { display: grid; min-height: 132px; place-items: center; color: #9aa39f; font-size: 13px; }
+    .prototype-note { margin: 12px 4px 0; color: #74817a; font-size: 11px; }
+
+    @media (max-width: 600px) {
+      body { padding: 18px 10px; }
+      .account-head { gap: 10px; padding: 16px; }
+      .gas-status { align-items: flex-end; flex-direction: column; gap: 3px; padding: 6px 9px; white-space: normal; }
+      .claimed { display: none; }
+      .credit-total { padding: 20px 18px 16px; }
+      .category-totals { gap: 12px; padding-inline: 18px; }
+      .overview { margin-inline: 18px; }
+      .record { grid-template-columns: minmax(0, 1fr); }
+      .record-balance { grid-column: auto; grid-row: auto; }
+      .detail-head { align-items: flex-start; flex-direction: column; }
+      .tabs { display: flex; width: calc(100% - 36px); }
+      .tab { flex: 1; min-width: 0; }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .tab { transition: background-color 140ms ease, color 140ms ease; }
+    }
+  </style>
+</head>
+<body>
+  <main class="frame">
+    <p class="eyebrow">WorkBuddy · account overview concept</p>
+    <article class="account-card" aria-label="WorkBuddy account 1452109259">
+      <header class="account-head">
+        <div class="avatar" aria-hidden="true">◉</div>
+        <div class="account-id">1452109259</div>
+        <div class="gas-status" aria-label="Buddy Gas Station: 8 day streak, claimed today">
+          <span class="gas-title">⛽ Buddy Gas Station</span>
+          <span class="streak">🔥 8 days</span>
+          <span class="claimed">✓ Claimed today</span>
+        </div>
+      </header>
+
+      <div class="credit-total">
+        <strong>2,249.27</strong>
+        <span>Total remaining credits</span>
+      </div>
+      <div class="category-totals" aria-label="Credit totals by category">
+        <div class="category-total"><span>Plan base credits</span><strong>0</strong></div>
+        <div class="category-total"><span>Platform reward credits</span><strong>2,249.27</strong></div>
+      </div>
+
+      <section class="overview" aria-labelledby="overview-title">
+        <div class="overview-heading">
+          <h1 id="overview-title">Credit overview</h1>
+          <p>Updated just now</p>
+        </div>
+        <div class="credit-block">
+          <div class="block-top"><h2>Plan base credits</h2><span class="block-number">Remaining <strong>0</strong></span></div>
+          <div class="block-meta"><span>Next refresh 2027/1/1 00:00:00</span><span>Used 500 / 500 · 0% remaining</span></div>
+          <progress max="100" value="0" aria-label="Plan base credits: 0% remaining"></progress>
+        </div>
+
+        <div class="credit-block">
+          <div class="block-top"><h2>Platform reward credits</h2><span class="block-number">Remaining <strong>2,249.27</strong></span></div>
+          <div class="block-meta"><span>Nearest expiry 2027/01/02 13:02:33</span><span>Used 510.73 / 2,760 · 81% remaining</span></div>
+          <progress max="100" value="81" aria-label="Platform reward credits: 81% remaining"></progress>
+
+          <section class="detail-shell" aria-labelledby="detail-title">
+            <header class="detail-head">
+              <div><h3 id="detail-title">Platform reward credit details</h3><p>Review remaining balances and expiry dates by reward.</p></div>
+            </header>
+            <div class="tabs" role="tablist" aria-label="Credit validity">
+              <button class="tab" type="button" role="tab" id="valid-tab" aria-selected="true" aria-labelledby="valid-tab" tabindex="0">Valid</button>
+              <button class="tab" type="button" role="tab" id="expired-tab" aria-selected="false" aria-labelledby="expired-tab" tabindex="-1">Expired</button>
+            </div>
+            <div class="panel" role="tabpanel" id="valid-panel" aria-labelledby="valid-tab" tabindex="0">
+              <ul class="record-list">
+                <li class="record"><span class="record-name">Platform reward credits</span><span class="record-balance">Remaining <strong>0</strong></span><span class="record-meta">Used 300 · Expires 2026/12/09 13:11:52 · Growth plan reward</span></li>
+                <li class="record"><span class="record-name">Platform reward credits</span><span class="record-balance">Remaining <strong>0</strong></span><span class="record-meta">Used 50 · Expires 2026/12/09 13:15:10 · Growth plan reward</span></li>
+                <li class="record"><span class="record-name">Platform reward credits</span><span class="record-balance">Remaining <strong>0</strong></span><span class="record-meta">Used 50 · Expires 2026/12/09 13:16:16 · Growth plan reward</span></li>
+                <li class="record"><span class="record-name">Platform reward credits</span><span class="record-balance">Remaining <strong>1,320.88</strong></span><span class="record-meta">Used 179.12 · Expires 2027/01/02 13:02:33 · Registration reward</span></li>
+                <li class="record"><span class="record-name">Platform reward credits</span><span class="record-balance">Remaining <strong>100</strong></span><span class="record-meta">Used 0 · Expires 2027/01/02 13:11:34 · Buddy Gas Station check-in</span></li>
+              </ul>
+            </div>
+            <div class="panel" role="tabpanel" id="expired-panel" aria-labelledby="expired-tab" tabindex="-1" hidden>
+              <div class="empty">No expired reward records.</div>
+            </div>
+          </section>
+        </div>
+      </section>
+    </article>
+    <p class="prototype-note">Layout preview only · balances and reward records are sample content. Click the tabs to preview the empty expired state.</p>
+  </main>
+
+  <script>
+    const tabs = [...document.querySelectorAll('[role="tab"]')];
+    const panels = [...document.querySelectorAll('[role="tabpanel"]')];
+    function activate(tab, moveFocus = false) {
+      tabs.forEach((item, index) => {
+        const selected = item === tab;
+        item.setAttribute('aria-selected', String(selected));
+        item.tabIndex = selected ? 0 : -1;
+        panels[index].hidden = !selected;
+        panels[index].tabIndex = selected ? 0 : -1;
+      });
+      if (moveFocus) tab.focus();
+    }
+    tabs.forEach((tab, index) => {
+      tab.addEventListener('click', () => activate(tab));
+      tab.addEventListener('keydown', (event) => {
+        let next;
+        if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+        if (event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length;
+        if (event.key === 'Home') next = 0;
+        if (event.key === 'End') next = tabs.length - 1;
+        if (next !== undefined) {
+          event.preventDefault();
+          activate(tabs[next], true);
+        }
+      });
+    });
+  </script>
+</body>
+</html>

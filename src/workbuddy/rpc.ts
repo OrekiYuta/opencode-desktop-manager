@@ -29,6 +29,20 @@ const accountSchema = {
     overviewCredits: { anyOf: [creditSummarySchema, { type: "null" }] },
     baseCredits: { anyOf: [creditSummarySchema, { type: "null" }] },
     rewardCredits: { anyOf: [creditSummarySchema, { type: "null" }] },
+    rewardCreditPackages: {
+      anyOf: [
+        {
+          type: "object",
+          properties: {
+            valid: { anyOf: [rewardPackageArraySchema(), { type: "null" }] },
+            expired: { anyOf: [rewardPackageArraySchema(), { type: "null" }] },
+          },
+          required: ["valid", "expired"],
+          additionalProperties: false,
+        },
+        { type: "null" },
+      ],
+    },
     monthlyGrant: { type: ["number", "null"] },
     bonusRewards: { type: ["number", "null"] },
     recentUsed: { type: ["number", "null"] },
@@ -58,6 +72,23 @@ const accountSchema = {
     "checkedInToday",
   ],
   additionalProperties: false,
+}
+
+function rewardPackageArraySchema() {
+  return {
+    type: "array",
+    items: {
+      type: "object",
+      properties: {
+        remaining: { type: ["number", "null"] },
+        used: { type: ["number", "null"] },
+        expiresAt: { type: ["string", "null"] },
+        source: { type: "string" },
+      },
+      required: ["remaining", "used", "expiresAt", "source"],
+      additionalProperties: false,
+    },
+  }
 }
 
 const checkinResultSchema = {

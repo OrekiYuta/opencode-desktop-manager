@@ -1,4 +1,4 @@
-import type { WorkBuddyAccount, WorkBuddyCheckinResult, WorkBuddyCreditSummary, WorkBuddyEnvironment, WorkBuddySummaryResult } from "./types.js"
+import type { WorkBuddyAccount, WorkBuddyCheckinResult, WorkBuddyCreditPackage, WorkBuddyCreditSummary, WorkBuddyEnvironment, WorkBuddySummaryResult } from "./types.js"
 import { readWorkBuddyProviderIds, workBuddyConnectionKey } from "./identity.ts"
 import type { WorkBuddyIdentity, WorkBuddyIdentityStorage } from "./identity.js"
 import { formatCombinedBalance } from "./view.ts"
@@ -206,6 +206,32 @@ function datesForCategory(
   }
 }
 
+function rewardSource(pkg: any): string {
+  const raw = nonEmptyString(pkg?.PackageName)
+  if (!raw) return "WorkBuddy reward"
+  if (/成长计划/.test(raw)) return "Growth plan reward"
+  if (/注册积分|注册奖励/.test(raw)) return "Registration reward"
+  if (/加油站签到/.test(raw)) return "Buddy Gas Station check-in"
+  if (/官方活动/.test(raw)) return "Official event reward"
+  if (/[\u3400-\u9fff]/.test(raw)) return "WorkBuddy reward"
+  return raw
+}
+
+function rewardCreditPackage(pkg: any): WorkBuddyCreditPackage {
+  const primaryTotal = resourceCapacity(pkg.CapacitySizePrecise)
+  const primary = primaryTotal !== null && primaryTotal > 0
+  const total = primary ? primaryTotal : resourceCapacity(pkg.CycleCapacitySizePrecise)
+  const suppliedUsed = resourceCapacity(primary ? pkg.CapacityUsedPrecise : pkg.CycleCapacityUsedPrecise)
+  const suppliedRemaining = resourceCapacity(primary ? pkg.CapacityRemainPrecise : pkg.CycleCapacityRemainPrecise)
+  const used = suppliedUsed ?? (total !== null && suppliedRemaining !== null ? Math.max(0, total - suppliedRemaining) : null)
+  return {
+    remaining: total !== null && used !== null ? Math.max(0, total - used) : null,
+    used,
+    expiresAt: billingDate(pkg.DeductionEndTime) ?? billingDate(pkg.ExpiredTime) ?? billingDate(pkg.CycleEndTime),
+    source: rewardSource(pkg),
+  }
+}
+
 function nonEmptyString(value: unknown): string | null {
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : null
 }
@@ -252,6 +278,7 @@ interface ResourceSummary {
   overviewCredits: WorkBuddyCreditSummary
   baseCredits: WorkBuddyCreditSummary | null
   rewardCredits: WorkBuddyCreditSummary | null
+  rewardCreditPackages: { valid: WorkBuddyCreditPackage[] | null; expired: WorkBuddyCreditPackage[] | null } | null
   monthlyGrant: null
   bonusRewards: null
   recentUsed: number
@@ -431,6 +458,53 @@ export class WorkBuddyService {
       : accounts
   }
 
+  private async fetchRewardDetails(token: string, uid: string | null | undefined, expired: boolean): Promise<WorkBuddyCreditPackage[] | null> {
+    const now = new Date()
+    const start = new Date(now)
+    start.setFullYear(start.getFullYear() - 101)
+    const records: WorkBuddyCreditPackage[] = []
+    const seen = new Set<string>()
+    let fetched = 0
+    for (let pageNumber = 1; pageNumber <= RESOURCE_MAX_PAGES; pageNumber++) {
+      const body = {
+        PageNumber: pageNumber,
+        PageSize: RESOURCE_PAGE_SIZE,
+        PackageCodes: [...REWARD_CODES],
+        IsDisplayTotalInfo: true,
+        ...(expired
+          ? { Status: [2, 3], PackageEndTimeRangeBegin: billingDateTime(start), PackageEndTimeRangeEnd: billingDateTime(now), OrderBy: "endTime", SortBy: "desc" }
+          : { Status: [0, 3], OnlyValidPeriod: true }),
+      }
+      try {
+        const response = await this.request(`${this.environment.serverUrl}/billing/meter/get-user-resource-free-packages`, {
+          method: "POST",
+          headers: this.buildHeaders(token, uid),
+          body: JSON.stringify(body),
+        })
+        if (!response.ok) return null
+        const json = await response.json()
+        const data = json?.data
+        if (json?.code !== 0 || !Array.isArray(data?.Accounts)) return null
+        fetched += data.Accounts.length
+        for (const pkg of data.Accounts) {
+          if (!pkg || typeof pkg !== "object") return null
+          if (pkg.CapacityType === 4) continue
+          const id = nonEmptyString(pkg.ResourceId)
+          if (!id) return null
+          if (seen.has(id)) continue
+          seen.add(id)
+          records.push(rewardCreditPackage(pkg))
+        }
+        const total = finiteNonNegative(data.TotalCount)
+        if (total !== null && fetched >= total) return records
+        if (data.Accounts.length < RESOURCE_PAGE_SIZE) return total !== null && fetched < total ? null : records
+      } catch {
+        return null
+      }
+    }
+    return null
+  }
+
   async fetchCheckinStatus(token: string, uid?: string | null): Promise<CheckinStatus | null> {
     try {
       const response = await this.request(`${this.environment.serverUrl}/v2/billing/meter/checkin-activity-status`, {
@@ -534,6 +608,7 @@ export class WorkBuddyService {
           (BASE_CODES.has(pkg.PackageCode) || REWARD_CODES.has(pkg.PackageCode) || OTHER_CODES.has(pkg.PackageCode)))
         let baseCredits = categoriesComplete ? categorySummary(packages, BASE_CODES) : null
         let rewardCredits = categoriesComplete ? categorySummary(packages, REWARD_CODES) : null
+        let rewardPackages: ResourceSummary["rewardCreditPackages"] = null
         if (baseCredits || rewardCredits) {
           const selectedCodes = new Set(packages
             .filter((pkg) => BASE_CODES.has(pkg.PackageCode) || REWARD_CODES.has(pkg.PackageCode))
@@ -546,6 +621,22 @@ export class WorkBuddyService {
           ])
           baseCredits = datesForCategory(baseCredits, packages, BASE_CODES, paidPackages, freePackages, true)
           rewardCredits = datesForCategory(rewardCredits, packages, REWARD_CODES, paidPackages, freePackages, false)
+        }
+        if (categoriesComplete) {
+          const [valid, expired] = await Promise.all([
+            this.fetchRewardDetails(token, uid, false),
+            this.fetchRewardDetails(token, uid, true),
+          ])
+          rewardPackages = { valid, expired }
+          if (rewardCredits) {
+            // Detail records, unlike summary codes, identify individual grants.
+            // Do not infer a grant's balance from its package-code aggregate.
+            const complete = valid !== null && valid.every((pkg) => pkg.remaining !== null && (pkg.remaining === 0 || pkg.expiresAt !== null))
+            rewardCredits = {
+              ...rewardCredits,
+              earliestExpiry: complete ? earliestDate(valid.filter((pkg) => pkg.remaining! > 0).map((pkg) => pkg.expiresAt)) : null,
+            }
+          }
         }
         const normalizedTotal = normalizedCapacity(totalCredits)
         const normalizedUsed = normalizedCapacity(recentUsed)
@@ -561,6 +652,7 @@ export class WorkBuddyService {
           },
           baseCredits,
           rewardCredits,
+          rewardCreditPackages: rewardPackages,
           monthlyGrant: null,
           bonusRewards: null,
           recentUsed: normalizedUsed,
@@ -599,6 +691,7 @@ export class WorkBuddyService {
         overviewCredits: resource?.overviewCredits ?? null,
         baseCredits: resource?.baseCredits ?? null,
         rewardCredits: resource?.rewardCredits ?? null,
+        rewardCreditPackages: resource?.rewardCreditPackages ?? null,
         monthlyGrant: resource?.monthlyGrant ?? null,
         bonusRewards: resource?.bonusRewards ?? null,
         recentUsed: resource?.recentUsed ?? null,

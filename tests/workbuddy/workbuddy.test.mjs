@@ -169,6 +169,23 @@ test("resource category dates come from the official paid/free package endpoints
     }
 
     const body = JSON.parse(options.body)
+    if (body.IsDisplayTotalInfo) {
+      assert.deepEqual(body.PackageCodes, ["TCACA_code_007_nzdH5h4Nl0", "TCACA_code_029_6wCGEWquYy", "TCACA_code_030_BjSt89qTvr"])
+      if (body.OnlyValidPeriod) {
+        assert.deepEqual(body.Status, [0, 3])
+        return response({ code: 0, data: { TotalCount: 2, Accounts: [
+          { ResourceId: "valid-1", PackageName: "成长计划奖励", CapacitySizePrecise: "10", CapacityUsedPrecise: "3", DeductionEndTime: "2027-01-10T00:00:00.000Z" },
+          { ResourceId: "valid-2", PackageName: "注册积分奖励", CycleCapacitySizePrecise: "5", CycleCapacityRemainPrecise: "2", DeductionEndTime: "2027-01-08T00:00:00.000Z" },
+        ] } })
+      }
+      assert.deepEqual(body.Status, [2, 3])
+      assert.ok(body.PackageEndTimeRangeBegin)
+      assert.ok(body.PackageEndTimeRangeEnd)
+      assert.equal(body.OrderBy, "endTime")
+      return response({ code: 0, data: { TotalCount: 1, Accounts: [
+        { ResourceId: "expired-1", PackageName: "官方活动发放", CapacitySizePrecise: "10", CapacityUsedPrecise: "10", ExpiredTime: "2020-01-01T00:00:00Z" },
+      ] } })
+    }
     requests.push({ url, body, headers: options.headers })
     if (url.endsWith("get-user-resource-paid-packages")) {
       return response({ code: 0, data: { TotalCount: 1, Accounts: [
@@ -190,11 +207,17 @@ test("resource category dates come from the official paid/free package endpoints
           PackageCode: "TCACA_code_007_nzdH5h4Nl0",
           CycleEndTime: "2027-01-03T00:00:00.000Z",
           DeductionEndTime: "2027-01-10T00:00:00.000Z",
+          CycleRemainCapacity: "7",
+          CycleUsedCapacity: "3",
+          SourceName: "成长计划奖励",
         },
         {
           PackageCode: "TCACA_code_029_6wCGEWquYy",
           CycleEndTime: "2027-01-04T00:00:00.000Z",
           DeductionEndTime: "2027-01-08T00:00:00.000Z",
+          CycleRemainCapacity: "2",
+          CycleUsedCapacity: "3",
+          SourceName: "注册积分奖励",
         },
       ] } })
     }
@@ -216,6 +239,13 @@ test("resource category dates come from the official paid/free package endpoints
     // The official UI suppresses refresh dates for activity/bonus reward codes.
     nextRefresh: null,
     earliestExpiry: "2027-01-08T00:00:00.000Z",
+  })
+  assert.deepEqual(result.rewardCreditPackages, {
+    valid: [
+      { remaining: 7, used: 3, expiresAt: "2027-01-10T00:00:00.000Z", source: "Growth plan reward" },
+      { remaining: 2, used: 3, expiresAt: "2027-01-08T00:00:00.000Z", source: "Registration reward" },
+    ],
+    expired: [{ remaining: 0, used: 10, expiresAt: "2020-01-01T00:00:00.000Z", source: "Official event reward" }],
   })
   assert.equal(requests.length, 2)
   const paid = requests.find(({ url }) => url.endsWith("get-user-resource-paid-packages"))
@@ -266,6 +296,12 @@ test("exhausted packages are excluded from the nearest expiry date", async () =>
     }
     if (url.endsWith("get-user-resource-free-packages")) {
       const body = JSON.parse(options.body)
+      if (body.IsDisplayTotalInfo) {
+        return response({ code: 0, data: { TotalCount: body.OnlyValidPeriod ? 2 : 0, Accounts: body.OnlyValidPeriod ? [
+          { ResourceId: "spent", PackageCode: "TCACA_code_007_nzdH5h4Nl0", CapacitySizePrecise: "300", CapacityUsedPrecise: "300", DeductionEndTime: "2026-12-09T05:11:52.000Z" },
+          { ResourceId: "remaining", PackageCode: "TCACA_code_007_nzdH5h4Nl0", CapacitySizePrecise: "1500", CapacityUsedPrecise: "179.12", DeductionEndTime: "2027-01-02T05:02:33.000Z" },
+        ] : [] } })
+      }
       const dates = new Map([
         ["TCACA_code_007_nzdH5h4Nl0", { CycleEndTime: "2026-12-09T05:11:52.000Z", DeductionEndTime: "2026-12-09T05:11:52.000Z" }],
         ["TCACA_code_029_6wCGEWquYy", { CycleEndTime: "2027-01-02T05:02:33.000Z", DeductionEndTime: "2027-01-02T05:02:33.000Z" }],
@@ -280,6 +316,27 @@ test("exhausted packages are excluded from the nearest expiry date", async () =>
   // The depleted 2026-12-09 grant has nothing left to expire; the official
   // client therefore reports the earliest live grant instead.
   assert.equal(result.rewardCredits.earliestExpiry, "2027-01-02T05:02:33.000Z")
+})
+
+test("failed or incomplete reward details are unavailable, not empty", async () => {
+  const service = await createService({ connection: {} }, async (url, options) => {
+    if (url.endsWith("get-user-resource-summary")) {
+      return response({ code: 0, data: { Packages: [
+        { PackageCode: "TCACA_code_007_nzdH5h4Nl0", CycleRemainCapacity: 5, CycleTotalCapacity: 10, CycleUsedCapacity: 5 },
+      ] } })
+    }
+    const body = JSON.parse(options.body)
+    if (body.IsDisplayTotalInfo && body.OnlyValidPeriod) {
+      return response({ code: 0, data: { TotalCount: 2, Accounts: [
+        { ResourceId: "only-one", CapacitySizePrecise: 10, CapacityUsedPrecise: 5, DeductionEndTime: "2027-01-01T00:00:00Z" },
+      ] } })
+    }
+    if (body.IsDisplayTotalInfo) return response({ code: -1 }, 500)
+    return response({ code: 0, data: { TotalCount: 0, Accounts: [] } })
+  })
+  const result = await service.fetchResourceSummary("example-token")
+  assert.deepEqual(result.rewardCreditPackages, { valid: null, expired: null })
+  assert.equal(result.rewardCredits.earliestExpiry, null)
 })
 
 test("missing, invalid or overflowing cycle totals stay unavailable", async () => {

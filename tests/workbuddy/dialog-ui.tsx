@@ -62,6 +62,10 @@ const syntheticAccounts: WorkBuddyAccount[] = [
     totalCredits: 12800,
     baseCredits: { remaining: 393.93, total: 500, used: 106.07, nextRefresh: "2027-01-01T00:00:00Z", earliestExpiry: null },
     rewardCredits: { remaining: 1760, total: 2160, used: 400, nextRefresh: null, earliestExpiry: "2026-12-09T09:54:31Z" },
+    rewardCreditPackages: {
+      valid: [{ remaining: 1760, used: 400, expiresAt: "2099-01-31T12:00:00Z", source: "Registration reward" }],
+      expired: [{ remaining: 0, used: 300, expiresAt: "2020-12-09T13:11:52Z", source: "Growth plan reward" }],
+    },
     overviewCredits: { remaining: 12800, total: 18000, used: 5200, nextRefresh: null, earliestExpiry: null },
     monthlyGrant: null, bonusRewards: null, recentUsed: 200,
     earliestExpiry: "2027-01-31", streakDays: 6, checkedInToday: false,
@@ -90,10 +94,9 @@ function copyAccounts(accounts: WorkBuddyAccount[]) {
 
 function FakeDialog(props: { title: string; description: string; footer: JSX.Element; children: JSX.Element }) {
   return (
-    <section class="fixture-dialog" role="dialog" aria-modal="false" aria-label={props.title}>
-      <header class="fixture-dialog-header">
-        <h1>{props.title}</h1>
-        <p>{props.description}</p>
+    <section class="fixture-dialog" data-slot="dialog-content" role="dialog" aria-modal="false" aria-label={props.title}>
+      <header class="fixture-dialog-header" data-slot="dialog-header">
+        <div data-slot="dialog-title-group"><h1>{props.title}</h1><p>{props.description}</p></div>
       </header>
       <div class="fixture-dialog-content">{props.children}</div>
       <footer class="fixture-dialog-footer">{props.footer}</footer>
