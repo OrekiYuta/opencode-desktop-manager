@@ -396,6 +396,36 @@ export interface MatchProviderItem {
   name: string
 }
 
+function cleanLabel(value: string): string {
+  return value.replace(/\(latest\)/gi, "").replace(/\s+/g, " ").trim().toLowerCase()
+}
+
+/**
+ * Model favorites groups rows by who the user pays rather than by raw
+ * provider ID. "OpenCode Free", "OpenCode Console" and "WorkBuddy (123)" are
+ * examples of labels that do not equal provider.name verbatim.
+ */
+function providerMatchesLabel(label: string, provider: MatchProviderItem): boolean {
+  const target = cleanLabel(label)
+  const id = cleanLabel(provider.id)
+  const name = cleanLabel(provider.name)
+  if (!target || !name) return false
+  if (target === id || target === name) return true
+
+  if (target === "opencode free") {
+    return id === "opencode" || id.startsWith("opencode-free") || name.includes("free")
+  }
+  if (target === "opencode console") {
+    return id === "opencode" || id.includes("console") || name.includes("console")
+  }
+  if (target === "opencode go") {
+    return id === "opencode-go" || name === "opencode go"
+  }
+
+  // Account suffixes, e.g. "WorkBuddy (1452109259)" vs provider "WorkBuddy".
+  return target.startsWith(`${name} (`) || name.startsWith(`${target} (`)
+}
+
 /**
  * Match only within a verified provider. Pass { providerID } when the caller
  * has an authoritative provider ID (e.g. the group's data-provider); this
@@ -408,9 +438,8 @@ export function findModelForElement(
   providers: MatchProviderItem[] = [],
   options: { providerID?: string } = {},
 ): MatchModelItem | undefined {
-  const clean = (s: string) => s.replace(/\(latest\)/gi, "").trim().toLowerCase()
-  const targetTitle = clean(rowTitle)
-  const targetProv = clean(providerHeaderTitle)
+  const targetTitle = cleanLabel(rowTitle)
+  const targetProv = cleanLabel(providerHeaderTitle)
 
   if (!targetTitle || (!targetProv && !options.providerID?.trim())) return undefined
 
@@ -418,11 +447,59 @@ export function findModelForElement(
   const matchingProviders = [...providerIDs].filter((id) => {
     if (options.providerID && id !== options.providerID) return false
     if (!targetProv) return true
-    return clean(id) === targetProv || providers.some((p) => p.id === id && clean(p.name) === targetProv)
+    const provider = providers.find((item) => item.id === id)
+    return cleanLabel(id) === targetProv || (!!provider && providerMatchesLabel(targetProv, provider))
   })
   if (matchingProviders.length !== 1) return undefined
 
   const matches = models.filter((model) => model.providerID === matchingProviders[0] &&
-    (clean(model.name) === targetTitle || clean(model.id) === targetTitle))
+    (cleanLabel(model.name) === targetTitle || cleanLabel(model.id) === targetTitle))
+  return matches.length === 1 ? matches[0] : undefined
+}
+
+/**
+ * Model favorites rows carry their exact model in the row id:
+ * `model-presets-row-model:<provider>:<model>` or
+ * `model-presets-row-offer:model:<provider>:<model>`.
+ * Favorite rows use `model-presets-row-preset:<index>` and need name/group
+ * matching instead.
+ */
+export function presetRowModelKey(rowID: string): string | undefined {
+  const prefix = "model-presets-row-"
+  if (!rowID.startsWith(prefix)) return undefined
+  let key = rowID.slice(prefix.length)
+  if (key.startsWith("offer:")) key = key.slice("offer:".length)
+  if (!key.startsWith("model:")) return undefined
+  key = key.slice("model:".length)
+  const separator = key.indexOf(":")
+  return separator > 0 && separator < key.length - 1 ? key : undefined
+}
+
+/**
+ * Resolve a model favorites row. Exact rows use the id's model key. Favorite
+ * preset rows fall back to the visible name plus the group heading, or to a
+ * unique name when the group heading is not rendered.
+ */
+export function findModelForPresetRow(
+  rowID: string,
+  rowName: string,
+  groupLabel: string,
+  models: MatchModelItem[],
+  providers: MatchProviderItem[] = [],
+): MatchModelItem | undefined {
+  const key = presetRowModelKey(rowID)
+  if (key) {
+    const exact = models.find((model) => modelKey(model.providerID, model.id) === key)
+    if (exact) return exact
+  }
+
+  const name = cleanLabel(rowName)
+  if (!name) return undefined
+  if (groupLabel.trim()) {
+    const grouped = findModelForElement(rowName, groupLabel, models, providers)
+    if (grouped) return grouped
+  }
+
+  const matches = models.filter((model) => name === cleanLabel(model.name) || name === cleanLabel(model.id))
   return matches.length === 1 ? matches[0] : undefined
 }

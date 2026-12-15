@@ -4,7 +4,7 @@ import { modelKey, type ModelTarget } from "../../src/model-availability-tester/
 import pluginCSS from "../../src/model-availability-tester/model-tester.css?inline"
 import nativeCSS from "./model-tester-native.css?inline"
 
-type Screen = "selector" | "settings" | "manage" | "both" | "unrelated"
+type Screen = "selector" | "presets" | "settings" | "manage" | "both" | "unrelated"
 const providers = [{ id: "openai", name: "OpenAI" }, { id: "github-copilot", name: "GitHub Copilot" }]
 const models = [
   { id: "shared-alias", modelID: "gpt-shared", providerID: "openai", name: "Shared Model", enabled: true },
@@ -75,6 +75,47 @@ function createFixture() {
         </div>
       </div>
     </div>`
+  // Model favorites (OpenCode 2.5) is a compact menu, not a dialog. Row ids are
+  // `model-presets-row-<row.id>` where row.id is `model:<provider>:<model>`,
+  // `offer:model:<provider>:<model>` or `preset:<index>`.
+  const presetRow = (id: string, model: (typeof models)[number], active = false) => `
+    <div role="option" data-slot="model-presets-row" id="model-presets-row-${id}" ${active ? 'data-active=""' : ""}>
+      <span data-slot="model-presets-key">${active ? "1" : ""}</span>
+      <span data-slot="model-presets-name"><bdi class="min-w-0 truncate">${model.name}</bdi></span>
+      <button type="button" data-slot="model-presets-star" aria-pressed="${id.startsWith("preset:") ? "true" : "false"}"></button>
+      <span data-slot="model-presets-check"></span>
+    </div>`
+  const presetListRows = (query = "") => {
+    const rows = [
+      { heading: "OpenAI", id: "preset:0", model: models[0] },
+      { heading: "GitHub Copilot", id: `model:${models[1].providerID}:${models[1].id}`, model: models[1] },
+      { heading: "On offer", id: `offer:model:${models[0].providerID}:${models[0].id}`, model: models[0] },
+    ].filter((row) => {
+      const provider = providers.find((item) => item.id === row.model.providerID)?.name ?? ""
+      return `${row.model.name} ${row.model.providerID} ${provider}`.toLowerCase().includes(query.toLowerCase())
+    })
+    let heading = ""
+    return rows.map((row) => {
+      const prefix = row.heading === heading ? "" : `<div data-slot="model-presets-heading"><span class="min-w-0 truncate">${row.heading}</span><span>${rows.filter((item) => item.heading === row.heading).length}</span></div>`
+      heading = row.heading
+      return prefix + presetRow(row.id, row.model)
+    }).join("")
+  }
+  const presets = (placeholder: string) => `
+    <div id="presets-overlay" data-component="menu-v2-content" data-slot="model-presets" aria-label="Model favorites">
+      <div data-slot="model-presets-field">
+        <input data-slot="model-presets-search" type="text" role="combobox" aria-expanded="true" aria-controls="model-presets-list" placeholder="${placeholder}" autocomplete="off" />
+        <span data-slot="model-presets-count">3 models</span>
+        <div data-slot="model-presets-views" role="group" aria-label="Show">
+          <button type="button" tabindex="-1" aria-pressed="true">Favorites</button>
+          <button type="button" tabindex="-1" aria-pressed="false">All</button>
+        </div>
+      </div>
+      <div data-slot="model-presets-body" data-view="presets">
+        <div data-slot="model-presets-scroll"><div id="model-presets-list" role="listbox">${presetListRows()}</div></div>
+        <div data-slot="model-presets-hints"><span data-slot="model-presets-hint"><kbd>↵</kbd><span>Done</span></span></div>
+      </div>
+    </div>`
   const groups = (manage = false) => providers.map((provider) => `
     <section data-component="settings-models-provider" class="settings-section">
       <h3 class="settings-models-group-header">
@@ -131,7 +172,7 @@ function createFixture() {
   })
   root.addEventListener("click", (event) => {
     const target = event.target as HTMLElement
-    if (target.closest('[data-slot="search-list-row"]')) selections++
+    if (target.closest('[data-slot="search-list-row"], [data-slot="model-presets-row"]')) selections++
     if (target.matches('input[type="checkbox"]')) toggles++
   })
 
@@ -149,11 +190,16 @@ function createFixture() {
         </main>
         ${screen === "settings" || screen === "both" ? settings(placeholder) : ""}
         ${screen === "selector" || screen === "both" ? selector(placeholder) : ""}
+        ${screen === "presets" ? presets(placeholder) : ""}
         ${screen === "manage" ? manage() : ""}
       </div>`
       const input = root.querySelector<HTMLInputElement>(".model-dialog input")
       input?.addEventListener("input", () => {
         root.querySelector('[data-slot="search-list-results"]')!.innerHTML = selectorRows(input.value)
+      })
+      const presetInput = root.querySelector<HTMLInputElement>('[data-slot="model-presets-search"]')
+      presetInput?.addEventListener("input", () => {
+        root.querySelector("#model-presets-list")!.innerHTML = presetListRows(presetInput.value)
       })
       input?.addEventListener("keydown", (event) => {
         if (event.key !== "ArrowDown") return
@@ -250,7 +296,7 @@ async function createRunner() {
     <div class="controls">
       <button id="run">Run regression checks</button>
       <select id="screen" aria-label="Fixture screen">
-        <option value="selector">Model selector</option><option value="settings">Settings / Models</option>
+        <option value="selector">Model selector</option><option value="presets">Model favorites</option><option value="settings">Settings / Models</option>
         <option value="manage">Manage models</option><option value="both">Settings + selector</option><option value="unrelated">Unrelated search</option>
       </select>
       <select id="size" aria-label="Viewport size"><option value="1200,900">1200 × 900</option><option value="390,640">390 × 640</option><option value="320,480">320 × 480</option><option value="900,300">900 × 300</option></select>
@@ -399,6 +445,106 @@ async function createRunner() {
       await paint()
       assert(empty(), "Injections survived a change of dialog content")
       assert(near(rect("#selector-overlay > [data-slot='dialog-container']").height, 480), "Sizing leaked into another command palette")
+    })
+
+    fixture.stop()
+    fixture.mount("presets", "Search all models")
+    const presetStyles = styles()
+    fixture.start()
+    await paint()
+    await test("Model favorites menu gets one compact toolbar and no dialog sizing", () => {
+      assert(doc.querySelectorAll(".odm-models-test-bar").length === 1, "Model favorites toolbar missing or duplicated")
+      const field = select("#presets-overlay [data-slot='model-presets-field']")
+      const bar = field.querySelector<HTMLElement>(":scope > .odm-models-test-bar")
+      assert(bar?.classList.contains("odm-models-test-bar--selector"), "Toolbar is not in the search field row")
+      assert(select("#presets-overlay").classList.contains("odm-model-presets"), "Popover is missing the plugin style hook")
+      assert(!doc.querySelector(".odm-model-selector-container"), "Model favorites was sized like a dialog")
+      assert(rect("#presets-overlay").height < child.innerHeight * 0.9, "Short favorites list lost its content height")
+      assertNativeStyles(presetStyles)
+    })
+    await test("Exact, offer and favorite rows all resolve to their model results", () => {
+      assert(doc.querySelectorAll(".odm-model-status").length === 3, "Expected a badge on each favorite row")
+      const rows: [string, ModelTarget, string][] = [
+        ["model-presets-row-preset:0", models[0], "success"],
+        [`model-presets-row-model:${keyOf(models[1])}`, models[1], "error"],
+        [`model-presets-row-offer:model:${keyOf(models[0])}`, models[0], "success"],
+      ]
+      for (const [id, model, status] of rows) {
+        const row = doc.getElementById(id)
+        assert(row?.matches('[data-slot="model-presets-row"]'), `Missing row ${id}`)
+        const badge = row!.querySelector<HTMLElement>(":scope > .odm-model-status")
+        assert(badge?.dataset.modelKey === keyOf(model), `Wrong model for ${id}`)
+        assert(badge!.classList.contains(`odm-model-status--${status}`), `Wrong status for ${id}`)
+        assert(badge!.nextElementSibling?.matches('[data-slot="model-presets-star"]'), `Badge displaced the native star in ${id}`)
+      }
+      assert(child.getComputedStyle(select('[data-slot="model-presets-field"]')).display === "flex", "Native search field layout changed")
+    })
+    await test("Model favorites badge and toolbar fit a 390 × 640 window", async () => {
+      resize(390, 640)
+      fixture.mount("presets", "Search all models")
+      await paint()
+      const row = doc.getElementById(`model-presets-row-model:${keyOf(models[1])}`)!
+      const search = select('[data-slot="model-presets-search"]')
+      assert(row.querySelector(".odm-model-status--error"), "Narrow favorite row lost its badge")
+      assert(row.scrollWidth <= row.clientWidth, "Status badge overflows the favorite row")
+      assert(search.getBoundingClientRect().width > 40, "Toolbar squeezed out the favorite search field")
+      assert(doc.documentElement.scrollWidth <= child.innerWidth, "Page scrolls horizontally")
+      resize(1200, 900)
+      fixture.mount("presets", "Search all models")
+      await paint()
+    })
+    await test("Filtering model favorites keeps the toolbar and drops stale badges", async () => {
+      const input = select('[data-slot="model-presets-search"]') as HTMLInputElement
+      input.value = "GitHub"
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+      await paint()
+      assert(doc.querySelectorAll('[data-slot="model-presets-row"]').length === 1, "Filter did not replace favorite rows")
+      assert(doc.querySelectorAll(".odm-model-status").length === 1, "Filtered-out favorite kept a badge")
+      assert(doc.querySelector(`#model-presets-row-model\\:${CSS.escape(keyOf(models[1]))} .odm-model-status--error`), "Filtered favorite lost its result")
+      assert(doc.querySelectorAll(".odm-models-test-bar").length === 1, "Toolbar was duplicated by filtering")
+      input.value = "Shared"
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+      await paint()
+      assert(doc.querySelectorAll(".odm-model-status").length === 3, "Favorites did not regain their badges")
+    })
+    await test("Clicking a favorite badge still picks the model, and the toolbar tests enabled models", async () => {
+      const before = fixture.selections
+      select("#model-presets-row-preset\\:0 .odm-model-status").click()
+      assert(fixture.selections === before + 1, "Favorite badge intercepted model selection")
+      select(".odm-test-btn").click()
+      await waitFor(() => fixture.calls.length === 2 && !select(".odm-test-btn").hasAttribute("disabled"))
+      assert(fixture.calls.map((call) => call.key).sort().join() === models.slice(0, 2).map(keyOf).sort().join(), "Wrong enabled models tested")
+    })
+    await test("A full All list grows with the window but never past 90% of its height", async () => {
+      const list = select("#model-presets-list")
+      const template = select('[data-slot="model-presets-row"]')
+      for (let index = 0; index < 40; index++) {
+        const clone = template.cloneNode(true) as HTMLElement
+        clone.removeAttribute("id")
+        clone.querySelectorAll(".odm-model-status").forEach((node) => node.remove())
+        list.append(clone)
+      }
+      await paint()
+      const box = rect("#presets-overlay")
+      assert(box.height > child.innerHeight * 0.6, `Menu did not grow with many rows: ${box.height}`)
+      assert(box.height <= child.innerHeight * 0.9 + 0.5, `Menu exceeds 90% of the window: ${box.height}`)
+      assert(rect('[data-slot="model-presets-scroll"]').height > 344, "Native 344px list cap still applies")
+    })
+    await test("Closing model favorites removes its badges and toolbar", async () => {
+      fixture.stop()
+      await paint()
+      assert(empty(), "Model favorites injections survived cleanup")
+      assert(!doc.querySelector(".odm-model-presets"), "Plugin style hook survived cleanup")
+    })
+    await test("Reopening model favorites re-injects without duplicating controls", async () => {
+      fixture.start({ seedResults: false })
+      await paint()
+      assert(doc.querySelectorAll(".odm-models-test-bar").length === 1, "Toolbar count after reopen")
+      assert(select("#presets-overlay").classList.contains("odm-model-presets"), "Plugin style hook was not restored")
+      assert(!doc.querySelector(".odm-model-status"), "Results appeared without a probe")
+      select("#presets-overlay").remove()
+      await paint()
+      assert(empty(), "Removed model favorites left injected nodes")
     })
 
     fixture.stop()

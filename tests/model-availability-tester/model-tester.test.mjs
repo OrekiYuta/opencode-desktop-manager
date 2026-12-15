@@ -7,6 +7,8 @@ import {
   formatDateTime,
   computeSummary,
   findModelForElement,
+  findModelForPresetRow,
+  presetRowModelKey,
   isFreeUsageLimitError,
   testSingleModel,
   testMultipleModels,
@@ -101,6 +103,56 @@ test("findModelForElement requires a verified provider and an unambiguous exact 
   assert.equal(findModelForElement("Other", "", models.filter((m) => m.providerID === "b"), providers), undefined)
   assert.equal(findModelForElement("Other", "", models.filter((m) => m.providerID === "b"), providers, { providerID: "b" })?.id, "alias-3")
   assert.equal(findModelForElement("alias-1", "Same", models, [{ id: "a", name: "Same" }, { id: "b", name: "Same" }]), undefined)
+})
+
+test("findModelForElement understands Model favorites account labels", () => {
+  const models = [
+    { id: "free-1", modelID: "free-1", providerID: "opencode", name: "DeepSeek Free" },
+    { id: "paid-1", modelID: "paid-1", providerID: "opencode", name: "Claude Paid" },
+    { id: "wb-1", modelID: "wb-1", providerID: "workbuddy-12", name: "WorkBuddy Model" },
+    { id: "go-1", modelID: "go-1", providerID: "opencode-go", name: "Go Model" },
+  ]
+  const providers = [
+    { id: "opencode", name: "OpenCode" },
+    { id: "workbuddy-12", name: "WorkBuddy" },
+    { id: "opencode-go", name: "OpenCode Go" },
+  ]
+  assert.equal(findModelForElement("DeepSeek Free", "OpenCode Free", models, providers)?.id, "free-1")
+  assert.equal(findModelForElement("Claude Paid", "OpenCode Console", models, providers)?.id, "paid-1")
+  assert.equal(findModelForElement("WorkBuddy Model", "WorkBuddy (1452109259)", models, providers)?.id, "wb-1")
+  assert.equal(findModelForElement("Go Model", "OpenCode Go", models, providers)?.id, "go-1")
+})
+
+test("presetRowModelKey extracts exact model favorites row keys", () => {
+  assert.equal(presetRowModelKey("model-presets-row-model:openai:gpt-5"), "openai:gpt-5")
+  assert.equal(presetRowModelKey("model-presets-row-offer:model:openai:gpt-5"), "openai:gpt-5")
+  assert.equal(presetRowModelKey("model-presets-row-model:openrouter:vendor/model:free"), "openrouter:vendor/model:free")
+  assert.equal(presetRowModelKey("model-presets-row-preset:0"), undefined)
+  assert.equal(presetRowModelKey("model-presets-row-model:"), undefined)
+  assert.equal(presetRowModelKey("other-row-model:openai:gpt-5"), undefined)
+})
+
+test("findModelForPresetRow prefers exact keys and falls back to name plus heading", () => {
+  const models = [
+    { id: "gpt-5", modelID: "gpt-5", providerID: "openai", name: "GPT-5" },
+    { id: "shared", modelID: "shared", providerID: "openai", name: "Shared" },
+    { id: "shared", modelID: "shared", providerID: "github-copilot", name: "Shared" },
+    { id: "free-1", modelID: "free-1", providerID: "opencode", name: "DeepSeek Free" },
+  ]
+  const providers = [
+    { id: "openai", name: "OpenAI" },
+    { id: "github-copilot", name: "GitHub Copilot" },
+    { id: "opencode", name: "OpenCode" },
+  ]
+  assert.equal(findModelForPresetRow("model-presets-row-model:openai:gpt-5", "Renamed", "", models, providers)?.id, "gpt-5")
+  assert.equal(findModelForPresetRow("model-presets-row-offer:model:openai:gpt-5", "", "", models, providers)?.id, "gpt-5")
+  assert.equal(findModelForPresetRow("model-presets-row-preset:0", "Shared", "GitHub Copilot", models, providers)?.providerID, "github-copilot")
+  assert.equal(findModelForPresetRow("model-presets-row-preset:1", "DeepSeek Free", "OpenCode Free", models, providers)?.providerID, "opencode")
+  // Localized headings fall back to an unambiguous name.
+  assert.equal(findModelForPresetRow("model-presets-row-preset:2", "GPT-5", "任意标签", models, providers)?.id, "gpt-5")
+  assert.equal(findModelForPresetRow("model-presets-row-preset:3", "Shared", "", models, providers), undefined)
+  assert.equal(findModelForPresetRow("model-presets-row-preset:4", "Unknown", "OpenAI", models, providers), undefined)
+  assert.equal(findModelForPresetRow("model-presets-row-preset:5", "", "OpenAI", models, providers), undefined)
 })
 
 test("testSingleModel calls experimental.generate.text and returns success", async () => {
