@@ -23,6 +23,7 @@ const TEST_TIMEOUT_MS = 45_000
 const SELECTOR_CONTENT = '[data-slot="dialog-content"].model-dialog'
 const SELECTOR_CONTAINER_CLASS = "odm-model-selector-container"
 const PRESETS_POPOVER = '[data-component="menu-v2-content"][data-slot="model-presets"]'
+const PRESETS_CLASS = "odm-model-presets"
 const PRESETS_ROW = '[data-slot="model-presets-row"]'
 const PRESETS_HEADING = '[data-slot="model-presets-heading"]'
 const PRESETS_FIELD = '[data-slot="model-presets-field"]'
@@ -78,6 +79,7 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
   const testingKeys = new Set<string>()
   const injected = new Set<HTMLElement>()
   const sizedContainers = new Set<HTMLElement>()
+  const enhancedPopovers = new Set<HTMLElement>()
   const bars = new WeakMap<HTMLElement, HTMLElement>()
   const badges = new WeakMap<HTMLElement, HTMLElement>()
   const rendered = new WeakMap<HTMLElement, string>()
@@ -366,6 +368,7 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
     try {
       const active = new Set<HTMLElement>()
       const containers = new Set<HTMLElement>()
+      const popovers = new Set<HTMLElement>()
 
       for (const body of document.querySelectorAll<HTMLElement>(".settings-tab-body.settings-models")) {
         const header = body.previousElementSibling
@@ -406,6 +409,10 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
       // model dialog. Its rows carry an exact model key in the id, and favorite
       // presets fall back to the group heading plus the visible name.
       for (const popover of findModelPresetsPopovers()) {
+        // Plugin styles use this class to raise the list's native height cap.
+        if (!popover.classList.contains(PRESETS_CLASS)) popover.classList.add(PRESETS_CLASS)
+        enhancedPopovers.add(popover)
+        popovers.add(popover)
         // The search field keeps the menu's keyboard focus and is present in
         // every view, so its row is the stable place for compact controls.
         ensureBar(popover.querySelector(PRESETS_FIELD), "selector", active)
@@ -424,6 +431,11 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
         if (containers.has(container)) continue
         container.classList.remove(SELECTOR_CONTAINER_CLASS)
         sizedContainers.delete(container)
+      }
+      for (const popover of enhancedPopovers) {
+        if (popovers.has(popover)) continue
+        popover.classList.remove(PRESETS_CLASS)
+        enhancedPopovers.delete(popover)
       }
     } finally {
       observer.observe(document.body, {
@@ -570,8 +582,10 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
     window.removeEventListener("storage", onStorage)
     for (const element of injected) element.remove()
     for (const container of sizedContainers) container.classList.remove(SELECTOR_CONTAINER_CLASS)
+    for (const popover of enhancedPopovers) popover.classList.remove(PRESETS_CLASS)
     injected.clear()
     sizedContainers.clear()
+    enhancedPopovers.clear()
   }
 
   if (ctx.signal.aborted) {

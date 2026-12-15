@@ -457,7 +457,9 @@ async function createRunner() {
       const field = select("#presets-overlay [data-slot='model-presets-field']")
       const bar = field.querySelector<HTMLElement>(":scope > .odm-models-test-bar")
       assert(bar?.classList.contains("odm-models-test-bar--selector"), "Toolbar is not in the search field row")
+      assert(select("#presets-overlay").classList.contains("odm-model-presets"), "Popover is missing the plugin style hook")
       assert(!doc.querySelector(".odm-model-selector-container"), "Model favorites was sized like a dialog")
+      assert(rect("#presets-overlay").height < child.innerHeight * 0.9, "Short favorites list lost its content height")
       assertNativeStyles(presetStyles)
     })
     await test("Exact, offer and favorite rows all resolve to their model results", () => {
@@ -513,15 +515,32 @@ async function createRunner() {
       await waitFor(() => fixture.calls.length === 2 && !select(".odm-test-btn").hasAttribute("disabled"))
       assert(fixture.calls.map((call) => call.key).sort().join() === models.slice(0, 2).map(keyOf).sort().join(), "Wrong enabled models tested")
     })
+    await test("A full All list grows with the window but never past 90% of its height", async () => {
+      const list = select("#model-presets-list")
+      const template = select('[data-slot="model-presets-row"]')
+      for (let index = 0; index < 40; index++) {
+        const clone = template.cloneNode(true) as HTMLElement
+        clone.removeAttribute("id")
+        clone.querySelectorAll(".odm-model-status").forEach((node) => node.remove())
+        list.append(clone)
+      }
+      await paint()
+      const box = rect("#presets-overlay")
+      assert(box.height > child.innerHeight * 0.6, `Menu did not grow with many rows: ${box.height}`)
+      assert(box.height <= child.innerHeight * 0.9 + 0.5, `Menu exceeds 90% of the window: ${box.height}`)
+      assert(rect('[data-slot="model-presets-scroll"]').height > 344, "Native 344px list cap still applies")
+    })
     await test("Closing model favorites removes its badges and toolbar", async () => {
       fixture.stop()
       await paint()
       assert(empty(), "Model favorites injections survived cleanup")
+      assert(!doc.querySelector(".odm-model-presets"), "Plugin style hook survived cleanup")
     })
     await test("Reopening model favorites re-injects without duplicating controls", async () => {
       fixture.start({ seedResults: false })
       await paint()
       assert(doc.querySelectorAll(".odm-models-test-bar").length === 1, "Toolbar count after reopen")
+      assert(select("#presets-overlay").classList.contains("odm-model-presets"), "Plugin style hook was not restored")
       assert(!doc.querySelector(".odm-model-status"), "Results appeared without a probe")
       select("#presets-overlay").remove()
       await paint()

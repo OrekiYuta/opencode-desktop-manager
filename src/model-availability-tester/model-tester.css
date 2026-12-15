@@ -252,6 +252,16 @@
 }
 
 /*
+ * Model favorites caps its list at min(344px, 50vh). Let the menu grow with the
+ * window so "All" can use up to 90% of the app height, while short "Favorites"
+ * lists keep their natural content height because max-height only clamps.
+ * 128px reserves the search field, effort bar and footer hints.
+ */
+.odm-model-presets [data-slot="model-presets-scroll"] {
+  max-height: calc(90vh - 128px);
+}
+
+/*
  * Size only the confirmed model dialog's immediate container. The fixed
  * dialog-v2 overlay retains native centering, and its flex/scroll descendants
  * handle the available height. Specificity also survives lazy-loaded host CSS.
