@@ -409,7 +409,7 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
       // model dialog. Its rows carry an exact model key in the id, and favorite
       // presets fall back to the group heading plus the visible name.
       for (const popover of findModelPresetsPopovers()) {
-        // Plugin styles use this class to raise the list's native height cap.
+        // Plugin styles use this class to raise the native height cap.
         if (!popover.classList.contains(PRESETS_CLASS)) popover.classList.add(PRESETS_CLASS)
         enhancedPopovers.add(popover)
         popovers.add(popover)
