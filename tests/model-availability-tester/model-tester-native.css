@@ -102,11 +102,13 @@ button { cursor: pointer; }
 
 /*
  * Model favorites (OpenCode 2.5+): a menu-v2 popover with a search field row,
- * a scrollable list of headings/rows and a hints footer.
+ * a scrollable list of headings/rows and a hints footer. The nested scroll rule
+ * mirrors the host's selector shape, so a plugin override must outrank it.
  */
 [data-component="menu-v2-content"][data-slot="model-presets"] {
-  position: fixed; top: 120px; left: min(260px, max(12px, calc(100vw - 412px))); z-index: 60;
-  display: flex; flex-direction: column; width: min(400px, calc(100vw - 24px));
+  position: fixed; top: 120px; left: min(260px, max(12px, calc(100vw - 452px))); z-index: 60;
+  display: flex; flex-direction: column; width: min(440px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
   overflow: hidden; background: #fff; border-radius: 8px; box-shadow: 0 16px 64px #25354d30;
 }
 [data-slot="model-presets-field"] {
@@ -128,7 +130,9 @@ button { cursor: pointer; }
 }
 [data-slot="model-presets-views"] > button[aria-pressed="true"] { background: #edf1f7; color: #293546; }
 [data-slot="model-presets-body"] { display: flex; flex-direction: column; min-height: 0; }
-[data-slot="model-presets-scroll"] { max-height: min(344px, 50vh); padding: 4px; overflow: auto; }
+[data-component="menu-v2-content"][data-slot="model-presets"] [data-slot="model-presets-scroll"] {
+  max-height: min(344px, 50vh); padding: 4px; overflow: auto;
+}
 #model-presets-list { display: flex; flex-direction: column; }
 [data-slot="model-presets-heading"] {
   display: flex; align-items: flex-end; justify-content: space-between; height: 30px;
