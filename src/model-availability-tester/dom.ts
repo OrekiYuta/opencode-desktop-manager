@@ -2,6 +2,7 @@ import type { SetupContext } from "@opencode/plugin/gui"
 import {
   computeSummary,
   findModelForElement,
+  findModelForPresetRow,
   formatDateTime,
   formatLatency,
   modelKey,
@@ -21,6 +22,12 @@ const RESULT_MAX_AGE_MS = 24 * 60 * 60 * 1000
 const TEST_TIMEOUT_MS = 45_000
 const SELECTOR_CONTENT = '[data-slot="dialog-content"].model-dialog'
 const SELECTOR_CONTAINER_CLASS = "odm-model-selector-container"
+const PRESETS_POPOVER = '[data-component="menu-v2-content"][data-slot="model-presets"]'
+const PRESETS_ROW = '[data-slot="model-presets-row"]'
+const PRESETS_HEADING = '[data-slot="model-presets-heading"]'
+const PRESETS_FIELD = '[data-slot="model-presets-field"]'
+const PRESETS_NAME = '[data-slot="model-presets-name"] bdi'
+const PRESETS_STAR = '[data-slot="model-presets-star"]'
 const PROVIDER_GROUP = '[data-component="settings-models-provider"], [data-component="provider-model-group"]'
 
 function loadStoredResults(): Map<string, ModelTestResult> {
@@ -136,6 +143,30 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
     )
   }
 
+  function findModelPresetsPopovers(): HTMLElement[] {
+    // Model favorites (OpenCode 2.5+) replaces the model dialog with a
+    // menu-v2 popover. It keeps model identity in each row's id.
+    return Array.from(document.querySelectorAll<HTMLElement>(PRESETS_POPOVER))
+  }
+
+  function presetGroupLabel(row: HTMLElement): string {
+    // Headings are siblings of rows inside #model-presets-list.
+    let node = row.previousElementSibling
+    while (node) {
+      if (node.matches(PRESETS_HEADING)) {
+        const label = node.firstElementChild?.textContent ?? node.textContent ?? ""
+        return label.replace(/\s+/g, " ").trim()
+      }
+      node = node.previousElementSibling
+    }
+    return ""
+  }
+
+  function resolvePresetRowModel(row: HTMLElement): ModelTarget | undefined {
+    const name = row.querySelector(PRESETS_NAME)?.textContent?.trim() ?? ""
+    return findModelForPresetRow(row.id, name, presetGroupLabel(row), cachedModels, cachedProviders)
+  }
+
   function badgeContent(result: ModelTestResult, model: ModelTarget) {
     let text = ""
     let detail = ""
@@ -185,9 +216,11 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
     active.add(badge)
 
     if (selector) {
-      const variant = host.querySelector<HTMLElement>(':scope > [data-slot="model-dialog-variant"]')
-      if (badge.parentElement !== host || (variant && badge.nextElementSibling !== variant)) {
-        host.insertBefore(badge, variant)
+      const anchor = host.querySelector<HTMLElement>(
+        ':scope > [data-slot="model-dialog-variant"], :scope > [data-slot="model-presets-star"]',
+      )
+      if (badge.parentElement !== host || (anchor && badge.nextElementSibling !== anchor)) {
+        host.insertBefore(badge, anchor)
       }
     } else if (badge.parentElement !== host) {
       // Insert alongside the switch wrapper, never inside its label/input structure.
@@ -369,6 +402,19 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
         }
       }
 
+      // Model favorites (OpenCode 2.5+) opens a compact menu instead of the
+      // model dialog. Its rows carry an exact model key in the id, and favorite
+      // presets fall back to the group heading plus the visible name.
+      for (const popover of findModelPresetsPopovers()) {
+        // The search field keeps the menu's keyboard focus and is present in
+        // every view, so its row is the stable place for compact controls.
+        ensureBar(popover.querySelector(PRESETS_FIELD), "selector", active)
+        for (const row of popover.querySelectorAll<HTMLElement>(PRESETS_ROW)) {
+          const model = resolvePresetRowModel(row)
+          if (model) renderBadge(row, row, model, true, active)
+        }
+      }
+
       for (const element of injected) {
         if (active.has(element)) continue
         element.remove()
@@ -385,7 +431,7 @@ export function setupModelTester(ctx: SetupContext<any>): () => void {
         subtree: true,
         characterData: true,
         attributes: true,
-        attributeFilter: ["class", "data-option-key", "aria-checked", "data-checked", "data-state"],
+        attributeFilter: ["class", "id", "data-option-key", "aria-checked", "data-checked", "data-state"],
       })
     }
   }
