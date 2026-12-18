@@ -5,14 +5,63 @@ function createDialogHub(ctx) {
   const changed = ctx.CreateSignal();
   let active = null;
   return {
-    active: () => active,
+    active() {
+      changed.Version();
+      return active;
+    },
     set(id) {
       if (active === id) return;
       active = id;
       changed.Fire();
-    },
-    changed
+    }
   };
+}
+
+// rune-gui/src/sidebar-action.ts
+function sidebarActionKey(id) {
+  return `odm-action-${id}`;
+}
+function addSidebarAction(ctx, hub, action) {
+  const ui = require("@opencode/ui");
+  const key = sidebarActionKey(action.id);
+  ctx.AddSlot({
+    id: key,
+    at: "sidebar.footer",
+    order: action.order,
+    render(view) {
+      var _a;
+      const label = action.label();
+      const summary = (_a = action.summary) == null ? void 0 : _a.call(action);
+      const active = hub.active() === action.id;
+      return view.Memo(
+        key,
+        `${label}|${summary != null ? summary : ""}|${active}`,
+        () => ui.row({
+          key,
+          role: "button",
+          label: summary ? `${label}: ${summary}` : label,
+          focusable: true,
+          w: "full",
+          minH: 30,
+          px: 10,
+          py: 5,
+          gap: 8,
+          align: "center",
+          radius: 7,
+          fill: active ? "surface-selected" : "surface-1",
+          hover: "surface-hover",
+          press: "surface-press",
+          onPress: view.Handler(action.run)
+        }, [
+          ui.icon(action.icon, { size: 16, color: "icon-base" }),
+          ui.col({ grow: 1, minW: 0, shrink: true, gap: 1 }, [
+            ui.text(label, { size: 12, weight: "medium", wrap: true }),
+            summary ? ui.text(summary, { size: 11, color: "text-weak", tabular: true, wrap: true }) : null
+          ])
+        ])
+      );
+    }
+  });
 }
 
 // rune-gui/src/util.ts
@@ -84,13 +133,13 @@ function setupCopilotUsage(ctx, hub) {
   }, 5 * 6e4);
   ctx.Disposing.Connect(() => clearInterval(timer));
   task.spawn(() => load(false));
-  function titlebarLabel() {
+  function usageSummary() {
     var _a;
+    changed.Version();
     const percent = usedPercentage((_a = result == null ? void 0 : result.data) == null ? void 0 : _a.quotas.premiumInteractions);
     if (typeof percent === "number") {
-      return `${I18n.T("usage.title")} (${I18n.Number(percent, { maxFraction: 1 })}%)`;
+      return `${I18n.Number(percent, { maxFraction: 1 })}%`;
     }
-    return I18n.T("usage.title");
   }
   function openUsage() {
     hub.set("copilot-usage");
@@ -103,18 +152,21 @@ function setupCopilotUsage(ctx, hub) {
   }
   function meter(percent) {
     const value = Math.max(0, Math.min(100, percent));
-    return ui.box({ key: "meter", w: "full", h: 6, radius: 3, fill: "surface-3", clip: true }, [
-      ui.box({ key: "meter-fill", h: 6, w: `${value}%`, radius: 3, fill: "accent" })
+    return ui.box({ key: "meter", w: "full", h: 10, radius: 5, fill: "surface-3" }, [
+      ui.box({ key: "meter-fill", h: 10, w: `${value}%`, radius: 5, fill: "accent" })
     ]);
   }
   function stat(key, label, value) {
-    return ui.col(
-      { key, grow: 1, minW: 0, gap: 2, px: 12, py: 8, radius: 8, fill: "surface-1" },
-      [
-        ui.text(label, { size: 11, color: "text-weak" }),
-        ui.text(value, { size: 16, weight: "semibold", truncate: true })
-      ]
-    );
+    return ui.col({ key, grow: 1, w: "30%", minW: 96, gap: 4 }, [
+      ui.text(label, { size: 12, color: "text-weak", wrap: true }),
+      ui.text(value, { size: 16, weight: "semibold", tabular: true, wrap: true })
+    ]);
+  }
+  function timeRow(key, label, value) {
+    return ui.row({ key, w: "full", justify: "between", align: "center", wrap: true, gap: 6 }, [
+      ui.text(label, { size: 12, color: "text-weak" }),
+      ui.text(value, { size: 12, tabular: true, shrink: true, minW: 0, wrap: true })
+    ]);
   }
   function profileError(data) {
     switch (data.loginStatus) {
@@ -152,12 +204,12 @@ function setupCopilotUsage(ctx, hub) {
     }
   }
   function quotaStatus(quota) {
-    if (!quota) return I18n.T("usage.unavailable");
+    if (!quota) return I18n.T("common.unavailable");
     if (quota.unlimited === true) return I18n.T("usage.unlimited");
     if (quota.hasQuota === false) return I18n.T("usage.noQuota");
     if (quota.tokenBasedBilling === false) return I18n.T("usage.notTokenBilled");
     if (quota.tokenBasedBilling !== true) return I18n.T("usage.unknownBilling");
-    return I18n.T("usage.unavailable");
+    return I18n.T("common.unavailable");
   }
   function usageDialog(view) {
     var _a, _b;
@@ -170,42 +222,31 @@ function setupCopilotUsage(ctx, hub) {
       const ms = parseDate(I18n, value);
       return ms === void 0 ? I18n.T("common.unavailable") : formatDate(I18n, ms);
     };
-    const body = [];
-    if (data) {
-      body.push(
-        ui.row({ key: "account", w: "full", gap: 8, align: "center" }, [
-          ui.icon("github", { size: 20, color: "icon-base" }),
-          ui.col({ key: "account-copy", grow: 1, minW: 0, gap: 2 }, [
-            ui.text((_a = data.login) != null ? _a : I18n.T("usage.usernameUnavailable"), {
-              size: 14,
-              weight: "semibold",
-              truncate: true
-            }),
-            ui.text((_b = data.plan) != null ? _b : I18n.T("common.unavailable"), {
-              size: 12,
-              color: "text-weak",
-              truncate: true
-            }),
-            data.login ? null : ui.text(profileError(data), {
-              size: 11,
-              color: "status-warning",
-              wrap: true
-            })
+    const profileStatus = data && !data.login ? profileError(data) : "";
+    const body = [
+      ui.row({ key: "account", w: "full", gap: 12, align: "center", justify: "end", wrap: true }, [
+        data ? ui.row({ key: "identity", grow: 1, shrink: true, minW: 160, gap: 12, align: "center" }, [
+          ui.box({ key: "avatar", w: 36, h: 36, center: true, radius: 9, fill: "bg-base", border: "border-base" }, [
+            ui.icon("github", { size: 18, color: "icon-base" })
           ]),
-          ui.button({
-            key: "refresh",
-            text: I18n.T("common.refresh"),
-            variant: "ghost",
-            size: "small",
-            loading,
-            disabled: loading,
-            onPress: view.Handler(() => {
-              task.spawn(() => load(true));
-            })
+          ui.col({ key: "account-copy", grow: 1, shrink: true, minW: 0, gap: 2 }, [
+            ui.text((_a = data.login) != null ? _a : I18n.T("usage.usernameUnavailable"), { size: 14, weight: "semibold", wrap: true }),
+            ui.text((_b = data.plan) != null ? _b : I18n.T("common.unavailable"), { size: 12, color: "text-weak", wrap: true }),
+            profileStatus ? ui.text(profileStatus, { size: 11, color: "text-weak", wrap: true }) : null
+          ])
+        ]) : null,
+        ui.button({
+          key: "refresh",
+          text: I18n.T("common.refresh"),
+          variant: "ghost",
+          loading,
+          disabled: loading,
+          onPress: view.Handler(() => {
+            task.spawn(() => load(true));
           })
-        ])
-      );
-    }
+        })
+      ])
+    ];
     if (loading && !result) {
       body.push(
         ui.row({ key: "loading", w: "full", gap: 8, align: "center" }, [
@@ -215,78 +256,55 @@ function setupCopilotUsage(ctx, hub) {
       );
     }
     const error = errorText();
-    if (error) {
-      body.push(ui.text(error, { key: "error", size: 12, color: "status-danger", role: "status" }));
-    }
-    if ((result == null ? void 0 : result.stale) || failed && result) {
+    const stale = (result == null ? void 0 : result.stale) || failed && (result == null ? void 0 : result.data);
+    if (error || stale) {
       body.push(
-        ui.text(I18n.T("usage.stale"), {
-          key: "stale",
-          size: 12,
-          color: "status-warning",
-          role: "status"
-        })
+        ui.col({ key: "feedback", role: "status", gap: 4, pad: 10, radius: 6, border: "border-base", fill: "bg-base" }, [
+          error ? ui.text(error, { size: 12, color: "status-danger-strong", wrap: true }) : null,
+          stale ? ui.text(I18n.T("usage.stale"), { size: 12, color: "text-weak", wrap: true }) : null
+        ])
       );
     }
     if (data) {
-      if (typeof percent === "number") {
-        body.push(
-          ui.col({ key: "hero", w: "full", gap: 6 }, [
-            ui.text(I18n.T("usage.usedPercent"), { size: 12, color: "text-weak" }),
-            ui.row({ key: "hero-value", w: "full", gap: 12, align: "end" }, [
-              ui.text(`${I18n.Number(percent, { maxFraction: 1 })}%`, {
-                size: 32,
-                weight: "bold",
-                lineHeight: 36
-              }),
-              ui.text(`${number(quota == null ? void 0 : quota.remaining)} ${I18n.T("usage.remaining")}`, {
-                size: 12,
-                color: "text-weak",
-                pb: 4
-              })
-            ]),
-            meter(percent)
-          ])
-        );
-      } else {
-        body.push(
-          ui.col({ key: "hero", w: "full", gap: 4 }, [
-            ui.text(I18n.T("usage.usedPercent"), { size: 12, color: "text-weak" }),
-            ui.text(quotaStatus(quota), { size: 14, weight: "medium", color: "text-weak" })
-          ])
-        );
-      }
       body.push(
-        ui.row({ key: "stats", w: "full", gap: 8 }, [
+        ui.col({ key: "hero", w: "full", gap: 8 }, [
+          ui.text(I18n.T("usage.usedPercent"), { size: 12, color: "text-weak" }),
+          typeof percent === "number" ? ui.text(`${I18n.Number(percent, { maxFraction: 1 })}%`, {
+            size: 32,
+            weight: "semibold",
+            lineHeight: 36,
+            tabular: true
+          }) : ui.text(quotaStatus(quota), { size: 13, color: "text-weak", wrap: true }),
+          typeof percent === "number" ? meter(percent) : null
+        ]),
+        ui.row({ key: "stats", w: "full", gap: 12, wrap: true }, [
           stat("used", I18n.T("usage.used"), number(creditMode ? quota == null ? void 0 : quota.creditsUsed : null)),
           stat("remaining", I18n.T("usage.remaining"), number(creditMode ? quota == null ? void 0 : quota.remaining : null)),
           stat("total", I18n.T("usage.total"), number(creditMode ? quota == null ? void 0 : quota.entitlement : null))
-        ])
-      );
-      body.push(
-        ui.row({ key: "times", w: "full", gap: 8 }, [
-          stat("reset", I18n.T("usage.reset"), date(data.resetDate)),
-          stat("updated", I18n.T("usage.updated"), date(quota == null ? void 0 : quota.timestampUtc))
-        ])
-      );
-      body.push(
+        ]),
+        ui.col({ key: "times", w: "full", gap: 12 }, [
+          ui.divider(),
+          ui.col({ key: "rows", w: "full", gap: 8 }, [
+            timeRow("reset", I18n.T("usage.reset"), date(data.resetDate)),
+            timeRow("updated", I18n.T("usage.updated"), date(quota == null ? void 0 : quota.timestampUtc))
+          ])
+        ]),
         ui.text(I18n.T("usage.note"), {
           key: "note",
-          size: 11,
-          color: "text-weaker",
+          size: 12,
+          color: "text-weak",
           wrap: true
         })
       );
     }
-    return ui.col({ key: "usage-dialog", w: "full", h: "full", minH: 0 }, [
+    return ui.col({ key: "usage-dialog", w: "full" }, [
       ui.dialogHeader({
         key: "header",
         title: I18n.T("usage.title"),
         description: I18n.T("usage.description"),
         closeLabel: I18n.T("common.close")
       }),
-      ui.divider({ key: "header-divider" }),
-      ui.col({ key: "body", w: "full", grow: 1, minH: 0, scrollY: true, px: 16, py: 12, gap: 12 }, body),
+      ui.col({ key: "body", w: "full", px: 16, pb: 16, gap: 16 }, body),
       ui.divider({ key: "footer-divider" }),
       ui.row({ key: "footer", w: "full", px: 16, py: 12, justify: "end" }, [
         ui.button({
@@ -301,7 +319,7 @@ function setupCopilotUsage(ctx, hub) {
   ctx.AddDialog({
     id: "copilot-usage",
     title: I18n.T("usage.title"),
-    size: "large",
+    size: "normal",
     render: (view) => {
       var _a;
       return view.Memo(
@@ -314,14 +332,12 @@ function setupCopilotUsage(ctx, hub) {
       hub.set(null);
     }
   });
-  ctx.AddTitlebarItem({
+  addSidebarAction(ctx, hub, {
     id: "copilot-usage",
-    show: () => ({
-      label: titlebarLabel(),
-      title: `opencode-desktop-manager: ${I18n.T("usage.open")}`,
-      icon: "github",
-      pressed: hub.active() === "copilot-usage"
-    }),
+    order: 20,
+    icon: "github",
+    label: () => I18n.T("usage.title"),
+    summary: usageSummary,
     run: () => {
       if (Dialog.IsOpen("copilot-usage")) closeUsage();
       else openUsage();
@@ -377,8 +393,85 @@ function groupSessionsByProject(sessions, projects, unknownTitle, query = "") {
   return [...groups.values()];
 }
 
+// rune-gui/src/wide-dialog.ts
+function addWideDialog(ctx, hub, spec) {
+  const ui = require("@opencode/ui");
+  const Dialog = ctx.GetService("Dialog");
+  const Layout = ctx.GetService("Layout");
+  const prefix = `odm-dialog-${spec.id}`;
+  const first = `${prefix}-top-close`;
+  const last = `${prefix}-bottom-close`;
+  ctx.AddSlot({
+    id: prefix,
+    at: "window.overlay",
+    render(view) {
+      if (hub.active() !== spec.id || Dialog.AnyOpen()) return null;
+      const content = spec.render(view, {
+        headerClose: () => ui.frame({
+          key: `${first}-edge`,
+          pin: { right: 16, top: 16 },
+          raise: true,
+          keys: ["shift+Tab"],
+          onKey: view.Handler(() => Layout.Focus(last))
+        }, [ui.iconButton({
+          key: first,
+          icon: "close-small",
+          label: spec.closeLabel(),
+          size: "small",
+          onPress: view.Handler(spec.close)
+        })]),
+        footerClose: () => ui.frame({
+          key: `${last}-edge`,
+          keys: ["Tab"],
+          onKey: view.Handler(() => Layout.Focus(first))
+        }, [ui.button({
+          key: last,
+          text: spec.closeLabel(),
+          variant: "neutral",
+          onPress: view.Handler(spec.close)
+        })])
+      });
+      const close = view.Handler(spec.close);
+      return ui.col({ key: `${prefix}-layer`, w: "full", h: "full", center: true }, [
+        ui.box({
+          key: `${prefix}-backdrop`,
+          pin: { top: 0, right: 0, bottom: 0, left: 0 },
+          fill: ui.hex("#00000055"),
+          onPress: close
+        }),
+        ui.frame({
+          key: `${prefix}-card`,
+          // The runtime supports the dialog role; the 2.6.3 declaration omits it.
+          role: "dialog",
+          label: spec.title(),
+          w: "90%",
+          h: "90%",
+          minH: 0,
+          radius: 12,
+          clip: true,
+          fill: "bg-base",
+          shadow: "overlay",
+          focusReturn: sidebarActionKey(spec.id),
+          keys: ["Escape"],
+          onKey: close,
+          // A press on the card's empty space should not reach the backdrop.
+          onPress: () => {
+          }
+        }, [content])
+      ]);
+    }
+  });
+  return () => {
+    if (Dialog.IsOpen("copilot-usage")) Dialog.Close();
+    hub.set(spec.id);
+    if (spec.focusOnOpen) spec.focusOnOpen();
+    else Layout.Focus(first);
+  };
+}
+
 // rune-gui/src/session-manager.ts
 var PAGE_SIZE = 100;
+var MIN_RECENT_CARD_WIDTH = 280;
 function setupSessionManager(ctx, hub) {
   const ui = require("@opencode/ui");
   const I18n = ctx.GetService("I18n");
@@ -409,6 +502,9 @@ function setupSessionManager(ctx, hub) {
     query = text;
     clearObject(searchCollapsed);
     changed.Fire();
+  });
+  editor.KeyPressed.Connect((key) => {
+    if (key === "Escape") closeManager();
   });
   function clearObject(target) {
     for (const key of Object.keys(target)) delete target[key];
@@ -658,11 +754,15 @@ function setupSessionManager(ctx, hub) {
     editor.SetText("");
     clearObject(searchCollapsed);
   }
-  function closeManager() {
-    Dialog.Close();
-    hub.set(null);
+  function resetManager() {
+    editor.Blur();
     resetSearch();
     changed.Fire();
+  }
+  function closeManager() {
+    if (hub.active() !== "session-manager") return;
+    hub.set(null);
+    resetManager();
   }
   async function openEntry(entry) {
     const response = await Server.RequestAsync(
@@ -679,13 +779,13 @@ function setupSessionManager(ctx, hub) {
     return true;
   }
   async function deleteEntry(entry) {
-    const confirmed = await Dialog.ConfirmAsync({
+    const confirmed = await confirmInManager({
       title: I18n.T("manager.deleteTitle"),
       body: I18n.T("manager.deleteBody", { title: entry.title }),
       confirmLabel: I18n.T("manager.deleteConfirm"),
       cancelLabel: I18n.T("common.cancel"),
       destructive: true
-    });
+    }, `${entry.id}-delete`);
     if (!confirmed) return;
     const response = await Server.RequestAsync(
       "DELETE",
@@ -724,13 +824,13 @@ function setupSessionManager(ctx, hub) {
         Toast.Success(I18n.T("manager.clearNone"));
         return;
       }
-      const confirmed = await Dialog.ConfirmAsync({
+      const confirmed = await confirmInManager({
         title: I18n.T("manager.clearTitle"),
         body: I18n.T("manager.clearBody", { count: targets.length }),
         confirmLabel: I18n.T("manager.clearConfirm"),
         cancelLabel: I18n.T("common.cancel"),
         destructive: true
-      });
+      }, "clear");
       if (!confirmed) return;
       const latest = new Set(
         favorites.Get().filter((favorite) => favoriteServer(favorite) === server).map((favorite) => favorite.id)
@@ -780,15 +880,14 @@ function setupSessionManager(ctx, hub) {
       changed.Fire();
     }
   }
-  function version(view) {
-    return [
-      changed.Version(),
-      favorites.Version(),
-      editor.Version(),
-      Layout.Narrow() ? "narrow" : "wide"
-    ].join("|");
+  async function confirmInManager(spec, returnTo) {
+    const confirmed = await Dialog.ConfirmAsync(spec);
+    if (hub.active() === "session-manager") {
+      Layout.Focus(confirmed ? "search" : returnTo);
+    }
+    return confirmed;
   }
-  function sessionCard(view, kind, entry) {
+  function sessionCard(view, kind, entry, tiled) {
     const actions = [
       ui.button({
         key: `${entry.id}-open`,
@@ -841,17 +940,19 @@ function setupSessionManager(ctx, hub) {
     return ui.col(
       {
         key: `${kind}:${entry.serverID}:${entry.id}`,
-        w: "full",
+        w: tiled ? MIN_RECENT_CARD_WIDTH : "full",
+        minW: tiled ? MIN_RECENT_CARD_WIDTH : 0,
+        grow: tiled ? 1 : void 0,
+        justify: "between",
         gap: 8,
         pad: 10,
         radius: 6,
-        fill: "surface-1",
-        border: "border-weak",
-        borderWidth: 1
+        fill: "bg-base",
+        border: "border-base"
       },
       [
-        ui.col({ key: "copy", w: "full", gap: 3 }, [
-          ui.text(entry.title, { size: 13, weight: "semibold", wrap: true, lineHeight: 18 }),
+        ui.col({ key: "copy", w: "full", minW: 0, gap: 3 }, [
+          ui.text(entry.title, { size: 13, weight: "semibold", wrap: true, lineHeight: 18, dir: "auto" }),
           ui.text(entry.description, { size: 11, color: "text-weak", wrap: true })
         ]),
         ui.row(
@@ -861,52 +962,67 @@ function setupSessionManager(ctx, hub) {
       ]
     );
   }
-  function groupNode(view, kind, group) {
+  function groupCards(view, kind, entries, narrow) {
+    const tiled = kind === "recent" && !narrow && entries.length > 1;
+    const cards = [];
+    if (tiled) {
+      for (let i = 0; i < entries.length; i += 2) {
+        const pair = entries.slice(i, i + 2);
+        cards.push(ui.row(
+          { key: `pair:${pair[0].id}`, w: "full", wrap: true, align: "stretch", gap: 8 },
+          pair.map((entry) => sessionCard(view, kind, entry, true))
+        ));
+      }
+    } else {
+      for (const entry of entries) cards.push(sessionCard(view, kind, entry, false));
+    }
+    return ui.col({ key: "cards", w: "full", gap: 8, pad: 10 }, cards);
+  }
+  function groupNode(view, kind, group, narrow) {
     const key = `${kind}:${group.key}`;
     const expanded = isExpanded(key);
-    return ui.col({ key: `group:${key}`, w: "full", gap: 6, pt: 4 }, [
+    const count = group.sessions.length;
+    return ui.col({ key: `group:${key}`, w: "full", radius: 8, border: "border-base" }, [
       ui.row(
         {
           key: `head:${key}`,
           w: "full",
           align: "center",
           gap: 8,
-          px: 10,
-          py: 6,
-          radius: 6,
+          px: 12,
+          py: 8,
+          corners: expanded ? [8, 8, 0, 0] : [8, 8, 8, 8],
           fill: "surface-1",
           hover: "surface-hover",
           cursor: "pointer",
           role: "button",
-          label: group.title,
+          focusable: true,
+          label: `${group.title}, ${I18n.T("manager.sessions", { count })}`,
+          help: group.directory || void 0,
           onPress: view.Handler(() => toggleProject(key))
         },
         [
           ui.icon(expanded ? "chevron-down" : "chevron-right", { size: 12, color: "icon-weak" }),
-          ui.col({ key: "group-copy", grow: 1, minW: 0, gap: 1 }, [
+          ui.col({ key: "group-copy", grow: 1, shrink: true, minW: 0, gap: 2 }, [
             ui.text(group.title, { size: 13, weight: "semibold", truncate: true }),
-            group.directory ? ui.text(group.directory, { size: 10, color: "text-weaker", truncate: true }) : null
+            group.directory ? ui.text(group.directory, { size: 11, color: "text-weak", truncate: true }) : null
           ]),
-          ui.text(I18n.T("manager.sessions", { count: group.sessions.length }), {
-            size: 11,
-            color: "text-weaker",
-            noWrap: true
-          })
+          ui.box({ key: "count", px: 7, py: 2, radius: 4, fill: "bg-base" }, [
+            ui.text(I18n.Number(count), { size: 11, color: "text-weak", tabular: true })
+          ])
         ]
       ),
-      expanded ? ui.col(
-        { key: `body:${key}`, w: "full", gap: 6, pl: 14 },
-        group.sessions.map((entry) => sessionCard(view, kind, entry))
-      ) : null
+      expanded ? ui.col({ key: `body:${key}`, w: "full" }, [
+        ui.divider({ color: "border-base" }),
+        groupCards(view, kind, group.sessions, narrow)
+      ]) : null
     ]);
   }
-  function section(view, kind) {
+  function section(view, kind, narrow) {
     const groups = kind === "favorites" ? favoriteGroups() : recentGroups();
+    const title = I18n.T(kind === "favorites" ? "manager.favorites" : "manager.recent");
     const children = [
-      ui.text(
-        I18n.T(kind === "favorites" ? "manager.favorites" : "manager.recent"),
-        { key: `title:${kind}`, size: 12, weight: "semibold", color: "text-weak", px: 8 }
-      )
+      ui.text(title, { key: "title", role: "heading", size: 14, weight: "semibold", pb: 2 })
     ];
     if (kind === "favorites") {
       if (groups.length === 0) {
@@ -915,7 +1031,7 @@ function setupSessionManager(ctx, hub) {
             I18n.T(
               favorites.Get().length > 0 ? "manager.emptyFavoriteMatches" : "manager.emptyFavorites"
             ),
-            { key: "empty:favorites", size: 12, color: "text-weak", px: 8, py: 4 }
+            { key: "empty:favorites", size: 12, color: "text-weak", py: 6, wrap: true }
           )
         );
       }
@@ -925,12 +1041,12 @@ function setupSessionManager(ctx, hub) {
           key: "error:recent",
           size: 12,
           color: "status-danger",
-          px: 8
+          wrap: true
         })
       );
     } else if (loading && sessions.length === 0) {
       children.push(
-        ui.row({ key: "loading:recent", px: 8, gap: 8, align: "center" }, [
+        ui.row({ key: "loading:recent", gap: 8, align: "center" }, [
           ui.loader({ size: 14 }),
           ui.text(I18n.T("manager.loading"), { size: 12, color: "text-weak" })
         ])
@@ -941,44 +1057,45 @@ function setupSessionManager(ctx, hub) {
           key: "empty:recent",
           size: 12,
           color: "text-weak",
-          px: 8
+          py: 6,
+          wrap: true
         })
       );
     }
-    for (const group of groups) children.push(groupNode(view, kind, group));
-    return ui.col({ key: `section:${kind}`, w: "full", gap: 8 }, children);
+    for (const group of groups) children.push(groupNode(view, kind, group, narrow));
+    return ui.col({ key: `section:${kind}`, role: "region", label: title, w: "full", gap: 8 }, children);
   }
-  function toolbar(view) {
-    return ui.row({ key: "toolbar", w: "full", gap: 8, align: "center", wrap: true }, [
-      ui.field({
-        key: "search",
-        editor,
-        placeholder: I18n.T("manager.filterPlaceholder"),
-        icon: "magnifying-glass",
-        size: "large",
-        clearable: true,
-        grow: 1,
-        minW: 180
-      }),
+  function toolbar(view, narrow) {
+    const search = ui.field({
+      key: "search",
+      editor,
+      label: I18n.T("manager.filter"),
+      placeholder: I18n.T("manager.filterPlaceholder"),
+      icon: "magnifying-glass",
+      keys: ["Escape"],
+      size: "large",
+      clearable: true,
+      w: narrow ? "full" : 360,
+      minW: narrow ? 0 : 220,
+      shrink: true
+    });
+    const actions = ui.row({ key: "toolbar-actions", minW: 0, shrink: true, gap: 8, align: "center", wrap: true }, [
       ui.button({
         key: "expand",
         text: I18n.T("manager.expandAll"),
-        variant: "ghost",
-        size: "small",
+        variant: "neutral",
         onPress: view.Handler(expandAll)
       }),
       ui.button({
         key: "collapse",
         text: I18n.T("manager.collapseAll"),
-        variant: "ghost",
-        size: "small",
+        variant: "neutral",
         onPress: view.Handler(collapseAll)
       }),
       ui.button({
         key: "refresh",
         text: I18n.T("common.refresh"),
-        variant: "ghost",
-        size: "small",
+        variant: "neutral",
         loading,
         disabled: loading,
         onPress: view.Handler(() => {
@@ -989,7 +1106,6 @@ function setupSessionManager(ctx, hub) {
         key: "clear",
         text: I18n.T("manager.clear"),
         variant: "danger",
-        size: "small",
         loading: clearBusy,
         disabled: clearBusy,
         onPress: view.Handler(() => {
@@ -997,72 +1113,60 @@ function setupSessionManager(ctx, hub) {
         })
       })
     ]);
+    const frame = { key: "toolbar", w: "full", gap: 10, px: 16, py: 10 };
+    return narrow ? ui.col(frame, [search, actions]) : ui.row({ ...frame, align: "center", justify: "between", wrap: true }, [search, actions]);
   }
-  function managerDialog(view) {
-    const favoritesPane = section(view, "favorites");
-    const recentPane = section(view, "recent");
-    const panes = Layout.Narrow() ? ui.col({ key: "narrow-panes", w: "full", grow: 1, minH: 0, scrollY: true, gap: 16 }, [
-      favoritesPane,
-      recentPane
-    ]) : ui.row({ key: "wide-panes", w: "full", grow: 1, minH: 0, gap: 12 }, [
-      ui.col(
-        { key: "favorites-pane", grow: 1, minW: 0, minH: 0, scrollY: true, pr: 4 },
-        [favoritesPane]
-      ),
-      ui.divider({ key: "split", vertical: true }),
-      ui.col({ key: "recent-pane", grow: 1, minW: 0, minH: 0, scrollY: true, pl: 4 }, [
-        recentPane
-      ])
-    ]);
+  function managerDialog(view, narrow, controls) {
+    const favoritesPane = section(view, "favorites", narrow);
+    const recentPane = section(view, "recent", narrow);
+    const panes = { key: "panes", w: "full", grow: 1, minH: 0, shrink: true, px: 16, py: 12 };
+    const scrollPane = { h: "full", minH: 0, scrollY: true, pr: 4, pb: 4 };
     return ui.col({ key: "manager-dialog", w: "full", h: "full", minH: 0 }, [
-      ui.dialogHeader({
-        key: "header",
-        title: I18n.T("manager.title"),
-        description: I18n.T("manager.description"),
-        closeLabel: I18n.T("manager.close")
-      }),
-      ui.divider({ key: "header-divider" }),
-      ui.col({ key: "toolbar-wrap", w: "full", px: 16, py: 10 }, [toolbar(view)]),
-      ui.divider({ key: "toolbar-divider" }),
-      ui.box({ key: "panes", w: "full", grow: 1, minH: 0, px: 16, py: 10 }, [panes]),
-      ui.divider({ key: "footer-divider" }),
-      ui.row({ key: "footer", w: "full", px: 16, py: 12, justify: "end" }, [
-        ui.button({
-          key: "close",
-          text: I18n.T("manager.close"),
-          variant: "neutral",
-          onPress: view.Handler(closeManager)
+      controls.headerClose(),
+      ui.col({ key: "header", w: "full", pr: 24 }, [
+        ui.dialogHeader({
+          title: I18n.T("manager.title"),
+          description: I18n.T("manager.description"),
+          hideClose: true
         })
+      ]),
+      toolbar(view, narrow),
+      ui.divider({ key: "toolbar-divider" }),
+      narrow ? ui.col({ ...panes, scrollY: true, gap: 16 }, [favoritesPane, recentPane]) : ui.row({ ...panes, gap: 12 }, [
+        ui.col({ ...scrollPane, key: "favorites-pane", w: "36%", minW: 240 }, [favoritesPane]),
+        ui.divider({ key: "split", vertical: true }),
+        ui.col({ ...scrollPane, key: "recent-pane", grow: 1, minW: 0, shrink: true }, [recentPane])
+      ]),
+      ui.divider({ key: "footer-divider" }),
+      ui.row({ key: "footer", w: "full", px: 16, py: 10, justify: "end" }, [
+        controls.footerClose()
       ])
     ]);
   }
-  ctx.AddDialog({
+  const showManager = addWideDialog(ctx, hub, {
     id: "session-manager",
-    title: I18n.T("manager.title"),
-    size: "x-large",
-    render: (view) => view.Memo("manager", version(view), () => managerDialog(view)),
-    onDismiss: () => {
-      hub.set(null);
-      resetSearch();
-      changed.Fire();
+    title: () => I18n.T("manager.title"),
+    closeLabel: () => I18n.T("manager.close"),
+    focusOnOpen: () => editor.Focus(),
+    close: closeManager,
+    render: (view, controls) => {
+      const narrow = Layout.Narrow();
+      const version = `${changed.Version()}|${favorites.Version()}|${editor.Version()}|${narrow}`;
+      return view.Memo("manager", version, () => managerDialog(view, narrow, controls));
     }
   });
-  ctx.AddTitlebarItem({
+  function openManager() {
+    showManager();
+    void load();
+  }
+  addSidebarAction(ctx, hub, {
     id: "session-manager",
-    show: () => ({
-      label: I18n.T("manager.title"),
-      title: `opencode-desktop-manager: ${I18n.T("manager.open")}`,
-      icon: "bullet-list",
-      pressed: hub.active() === "session-manager"
-    }),
+    order: 10,
+    label: () => I18n.T("manager.title"),
+    icon: "bullet-list",
     run: () => {
-      if (Dialog.IsOpen("session-manager")) {
-        closeManager();
-      } else {
-        hub.set("session-manager");
-        Dialog.Open("session-manager");
-        void load();
-      }
+      if (hub.active() === "session-manager") closeManager();
+      else openManager();
     }
   });
   ctx.AddCommand({
@@ -1070,11 +1174,7 @@ function setupSessionManager(ctx, hub) {
     title: I18n.T("manager.open"),
     group: I18n.T("manager.commandGroup"),
     slash: { name: "sessions" },
-    run: () => {
-      hub.set("session-manager");
-      Dialog.Open("session-manager");
-      void load();
-    }
+    run: openManager
   });
   ctx.AddCommand({
     id: "pin-current",
@@ -1125,39 +1225,56 @@ function setupSessionManager(ctx, hub) {
     id: "favorite",
     at: "session.header",
     render: (view, props) => {
-      var _a;
+      var _a, _b;
       const id = props.sessionId;
       if (!id) return null;
       const server = (_a = props.server) != null ? _a : currentServer(Servers);
       const pinned = isPinned(id, server);
       const busy = !!pinBusy[detailKey(server, id)];
+      const hint = I18n.T(pinned ? "manager.unfavorite" : "manager.favoriteSession");
+      const label = I18n.T(pinned ? "manager.favorited" : "manager.favorite");
       return view.Memo(
         "favorite",
-        `${id}|${server}|${props.compact ? "compact" : "full"}|${changed.Version()}|${favorites.Version()}|${busy}|${pinned}`,
-        () => ui.button({
+        `${id}|${server}|${(_b = props.directory) != null ? _b : ""}|${props.compact}|${changed.Version()}|${favorites.Version()}|${busy}|${pinned}`,
+        () => ui.row({
           key: "favorite",
-          icon: pinned ? "star-filled" : "star",
-          text: props.compact ? void 0 : I18n.T(pinned ? "manager.favorited" : "manager.favorite"),
-          label: I18n.T(pinned ? "manager.unfavorite" : "manager.favoriteSession"),
-          help: I18n.T(pinned ? "manager.unfavorite" : "manager.favoriteSession"),
-          variant: "ghost",
-          size: "small",
+          role: "button",
+          label: pinned ? `${label}: ${hint}` : hint,
+          help: hint,
+          minH: 28,
+          align: "center",
+          gap: 6,
+          px: 8,
+          radius: 6,
+          fill: pinned ? "status-warning-bg" : "bg-base",
+          border: pinned ? "status-warning" : "border-base",
+          hover: pinned ? "status-warning-bg" : "surface-hover",
+          press: "surface-press",
+          focusable: !busy,
           disabled: busy,
+          opacity: busy ? 0.6 : 1,
           onPress: view.Handler(() => {
             void toggleSessionPin(id, server, props.directory);
           })
-        })
+        }, [
+          ui.icon(pinned ? "odm-star-solid" : "odm-star-outline", {
+            size: 16,
+            color: pinned ? "status-warning" : "icon-base"
+          }),
+          props.compact ? null : ui.text(label, { size: 12, weight: "medium", noWrap: true })
+        ])
       );
     }
   });
 }
 
 // rune-gui/src/workbuddy.ts
+var MIN_ACCOUNT_CARD_WIDTH = 390;
 function setupWorkBuddy(ctx, hub) {
   const ui = require("@opencode/ui");
   const I18n = ctx.GetService("I18n");
   const Server = ctx.GetService("Server");
-  const Dialog = ctx.GetService("Dialog");
+  const Layout = ctx.GetService("Layout");
   const changed = ctx.CreateSignal();
   let result;
   let loading = false;
@@ -1278,70 +1395,56 @@ function setupWorkBuddy(ctx, hub) {
   });
   task.spawn(() => load(false));
   function openWorkBuddy() {
-    hub.set("workbuddy-usage");
-    Dialog.Open("workbuddy-usage");
+    showWorkBuddy();
     task.spawn(() => load(false));
   }
   function closeWorkBuddy() {
-    Dialog.Close();
-    hub.set(null);
+    if (hub.active() === "workbuddy-usage") hub.set(null);
   }
   function meter(percent) {
     const value = Math.max(0, Math.min(100, percent));
-    return ui.box({ key: "meter", w: "full", h: 6, radius: 3, fill: "surface-3", clip: true }, [
-      ui.box({ key: "meter-fill", h: 6, w: `${value}%`, radius: 3, fill: "accent" })
+    return ui.box({ key: "meter", w: "full", h: 8, radius: 4, fill: "surface-3" }, [
+      ui.box({ key: "meter-fill", h: 8, w: `${value}%`, radius: 4, fill: "accent" })
     ]);
   }
   function stat(key, label, value) {
-    return ui.col(
-      { key, grow: 1, minW: 0, gap: 2, px: 12, py: 8, radius: 8, fill: "surface-2" },
-      [
-        ui.text(label, { size: 11, color: "text-weak" }),
-        ui.text(`${value} ${I18n.T("workbuddy.credits")}`, {
-          size: 15,
-          weight: "semibold",
-          truncate: true
-        })
-      ]
-    );
+    return ui.col({ key, grow: 1, w: 140, minW: 120, gap: 4 }, [
+      ui.text(label, { size: 12, color: "text-weak", wrap: true }),
+      ui.row({ key: "value", gap: 4, align: "end", wrap: true }, [
+        ui.text(value, { size: 18, weight: "semibold", tabular: true, wrap: true, minW: 0 }),
+        ui.text(I18n.T("workbuddy.credits"), { size: 11, color: "text-weak", pb: 2 })
+      ])
+    ]);
   }
   function rewardRow(packageInfo, selected, index) {
-    return ui.col(
-      {
-        key: `reward-row:${index}`,
-        w: "full",
-        gap: 2,
-        px: 8,
-        py: 6,
-        radius: 6,
-        fill: "surface-3"
-      },
-      [
-        ui.text(I18n.T("workbuddy.rewardName"), { size: 11, weight: "medium" }),
-        ui.text(
-          `${selected === "expired" ? I18n.T("workbuddy.unusedAtExpiry") : I18n.T("workbuddy.remaining")} ${credits(packageInfo.remaining)}`,
-          { size: 12, weight: "semibold" }
-        ),
-        ui.text(
-          I18n.T("workbuddy.rewardMeta", {
-            used: credits(packageInfo.used),
-            expires: packageInfo.expiresAt ? expiry(packageInfo.expiresAt) : I18n.T("workbuddy.expiresUnavailable"),
-            source: packageInfo.source
+    return ui.col({ key: `reward-row:${index}`, w: "full" }, [
+      index > 0 ? ui.divider() : null,
+      ui.row({ w: "full", py: 9, gap: 8, wrap: true, justify: "between", align: "center" }, [
+        ui.col({ key: "copy", minW: 180, grow: 1, shrink: true, gap: 3 }, [
+          ui.text(I18n.T("workbuddy.rewardName"), { size: 12, weight: "semibold", wrap: true }),
+          ui.text(
+            I18n.T("workbuddy.rewardMeta", {
+              used: credits(packageInfo.used),
+              expires: expiry(packageInfo.expiresAt),
+              source: packageInfo.source
+            }),
+            { size: 11, color: "text-weak", wrap: true }
+          )
+        ]),
+        ui.row({ key: "remaining", gap: 5, align: "center", wrap: true }, [
+          ui.text(I18n.T(selected === "expired" ? "workbuddy.unusedAtExpiry" : "workbuddy.remaining"), {
+            size: 11,
+            color: "text-weak"
           }),
-          { size: 10, color: "text-weak", wrap: true }
-        )
-      ]
-    );
+          ui.text(credits(packageInfo.remaining), { size: 14, weight: "semibold", tabular: true })
+        ])
+      ])
+    ]);
   }
   function rewardDetails(view, account) {
-    var _a;
+    var _a, _b, _c;
     const selected = (_a = rewardTab[account.providerId]) != null ? _a : "valid";
-    const packages = account.rewardCreditPackages;
-    const list = packages ? packages[selected] : null;
-    const items = [
-      { id: "valid", icon: "check", label: I18n.T("workbuddy.valid") },
-      { id: "expired", icon: "clock", label: I18n.T("workbuddy.expired") }
-    ];
+    const list = (_c = (_b = account.rewardCreditPackages) == null ? void 0 : _b[selected]) != null ? _c : null;
     let content;
     if (list === null) {
       content = ui.text(I18n.T("workbuddy.rewardUnavailable"), {
@@ -1357,7 +1460,7 @@ function setupWorkBuddy(ctx, hub) {
       );
     } else {
       content = ui.col(
-        { key: `reward-list:${account.providerId}`, w: "full", gap: 6 },
+        { key: "reward-list", w: "full" },
         list.map((packageInfo, index) => rewardRow(packageInfo, selected, index))
       );
     }
@@ -1365,28 +1468,40 @@ function setupWorkBuddy(ctx, hub) {
       {
         key: `reward:${account.providerId}`,
         w: "full",
-        gap: 6,
+        gap: 8,
         mt: 4,
-        pad: 10,
+        px: 12,
+        py: 10,
         radius: 8,
-        fill: "surface-2"
+        fill: "bg-base",
+        border: "border-base"
       },
       [
-        ui.text(I18n.T("workbuddy.rewardDetails"), { size: 12, weight: "semibold" }),
-        ui.text(I18n.T("workbuddy.rewardDetailsDescription"), {
-          size: 11,
-          color: "text-weak",
-          wrap: true
-        }),
-        ui.segmented({
+        ui.col({ key: "heading", gap: 3 }, [
+          ui.text(I18n.T("workbuddy.rewardDetails"), { size: 13, weight: "semibold", role: "heading" }),
+          ui.text(I18n.T("workbuddy.rewardDetailsDescription"), { size: 11, color: "text-weak", wrap: true })
+        ]),
+        ui.row({
           key: `reward-tabs:${account.providerId}`,
-          items,
-          value: selected,
-          onChange: view.Handler((event) => {
-            rewardTab[account.providerId] = event.value === "expired" ? "expired" : "valid";
-            changed.Fire();
+          role: "group",
+          label: I18n.T("workbuddy.creditValidity"),
+          gap: 4,
+          wrap: true,
+          align: "center"
+        }, ["valid", "expired"].map(
+          (kind) => ui.button({
+            key: kind,
+            text: I18n.T(kind === "valid" ? "workbuddy.valid" : "workbuddy.expired"),
+            size: "small",
+            variant: selected === kind ? "neutral" : "ghost",
+            pressed: selected === kind,
+            onPress: view.Handler(() => {
+              if (selected === kind) return;
+              rewardTab[account.providerId] = kind;
+              changed.Fire();
+            })
           })
-        }),
+        )),
         content
       ]
     );
@@ -1394,16 +1509,14 @@ function setupWorkBuddy(ctx, hub) {
   function category(view, account, kind, label, summary) {
     const percent = percentRemaining(summary == null ? void 0 : summary.remaining, summary == null ? void 0 : summary.total);
     const timing = kind === "base" ? (summary == null ? void 0 : summary.nextRefresh) ? I18n.T("workbuddy.nextRefresh", { date: expiry(summary.nextRefresh) }) : I18n.T("workbuddy.nextRefreshUnavailable") : (summary == null ? void 0 : summary.earliestExpiry) ? I18n.T("workbuddy.nearestExpiry", { date: expiry(summary.earliestExpiry) }) : I18n.T("workbuddy.nearestExpiryUnavailable");
-    return ui.col({ key: `category:${kind}:${account.providerId}`, w: "full", gap: 4 }, [
-      ui.text(label, { size: 12, weight: "medium" }),
-      ui.text(timing, { size: 11, color: "text-weak", wrap: true }),
-      ui.text(
-        `${I18n.T("workbuddy.usedOf", {
-          used: credits(summary == null ? void 0 : summary.used),
-          total: credits(summary == null ? void 0 : summary.total)
-        })}${percent !== null ? ` \xB7 ${I18n.T("workbuddy.percentRemaining", { percent })}` : ` \xB7 ${I18n.T("workbuddy.remainingUnavailable")}`}`,
-        { size: 11, color: "text-weak", wrap: true }
-      ),
+    const usage = I18n.T("workbuddy.usedOf", { used: credits(summary == null ? void 0 : summary.used), total: credits(summary == null ? void 0 : summary.total) });
+    const balance = percent !== null ? I18n.T("workbuddy.percentRemaining", { percent }) : I18n.T("workbuddy.remainingUnavailable");
+    return ui.col({ key: `category:${kind}`, w: "full", gap: 6 }, [
+      ui.text(label, { size: 13, weight: "medium" }),
+      ui.row({ key: "meta", w: "full", justify: "between", align: "center", gap: 6, wrap: true }, [
+        ui.text(timing, { size: 12, color: "text-weak", shrink: true, minW: 0, wrap: true }),
+        ui.text(`${usage} \xB7 ${balance}`, { size: 12, color: "text-weak", shrink: true, minW: 0, wrap: true })
+      ]),
       percent !== null ? meter(percent) : ui.text(I18n.T("workbuddy.usageUnavailable"), {
         size: 11,
         color: "text-weaker",
@@ -1412,60 +1525,56 @@ function setupWorkBuddy(ctx, hub) {
       kind === "reward" ? rewardDetails(view, account) : null
     ]);
   }
-  function accountCard(view, account) {
+  function accountCard(view, account, tiled) {
     var _a, _b, _c, _d;
+    const name = accountName(account);
     const status = account.checkedInToday === null ? I18n.T("workbuddy.statusUnavailable") : account.checkedInToday ? I18n.T("workbuddy.claimedToday") : I18n.T("workbuddy.readyToClaim");
     return ui.col(
       {
         key: account.providerId,
-        w: "full",
-        gap: 10,
-        pad: 12,
+        w: tiled ? MIN_ACCOUNT_CARD_WIDTH : "full",
+        minW: tiled ? MIN_ACCOUNT_CARD_WIDTH : 0,
+        grow: tiled ? 1 : void 0,
+        gap: 12,
+        pad: 16,
         radius: 10,
         fill: "surface-1",
-        border: "border-weak",
-        borderWidth: 1
+        border: "border-base",
+        role: "group",
+        label: name
       },
       [
-        ui.row({ key: "account-head", w: "full", gap: 10, align: "start" }, [
-          ui.box(
-            {
-              key: "avatar",
-              w: 32,
-              h: 32,
-              radius: 16,
-              fill: "accent-subtle",
-              center: true
-            },
-            [ui.icon("brain", { size: 16, color: "accent" })]
-          ),
-          ui.col({ key: "account-copy", grow: 1, minW: 0, gap: 3 }, [
-            ui.row({ key: "name-row", gap: 8, align: "center", wrap: true }, [
-              ui.text(accountName(account), { size: 14, weight: "semibold", truncate: true }),
-              account.modelsCount !== null ? ui.pill({
-                key: "models",
-                text: I18n.T("workbuddy.modelsReady", { count: account.modelsCount }),
-                tone: "accent"
-              }) : null
+        ui.row({ key: "account-head", w: "full", gap: 10, align: "center", justify: "between", wrap: true }, [
+          ui.row({ key: "identity", grow: 1, shrink: true, minW: 180, gap: 10, align: "center" }, [
+            ui.box({ key: "avatar", w: 40, h: 40, radius: 10, fill: "bg-base", border: "border-base", center: true }, [
+              ui.icon("brain", { size: 19, color: "accent" })
             ]),
-            ui.row({ key: "gas-row", gap: 8, align: "center", wrap: true }, [
-              ui.text(I18n.T("workbuddy.buddyGas"), { size: 11, color: "text-weak" }),
-              account.streakDays !== null ? ui.text(I18n.T("workbuddy.streak", { days: account.streakDays }), {
-                size: 11,
-                color: "status-warning"
-              }) : null,
-              ui.text(status, {
-                size: 11,
-                color: account.checkedInToday === false ? "status-warning" : account.checkedInToday === null ? "text-weaker" : "status-success"
+            ui.col({ key: "account-copy", grow: 1, minW: 0, shrink: true, gap: 3, align: "start" }, [
+              ui.text(name, { size: 14, weight: "semibold", role: "heading", dir: "auto", wrap: true }),
+              account.modelsCount === null ? null : ui.badge({
+                key: "models",
+                text: I18n.T("workbuddy.modelsReady", { count: account.modelsCount })
               })
             ])
+          ]),
+          ui.row({ key: "gas", role: "group", label: I18n.T("workbuddy.status"), gap: 7, align: "center", wrap: true }, [
+            ui.text(I18n.T("workbuddy.buddyGas"), { size: 12, weight: "medium" }),
+            account.streakDays === null ? null : ui.badge({
+              key: "streak",
+              text: I18n.T("workbuddy.streak", { days: account.streakDays })
+            }),
+            ui.text(status, {
+              size: 12,
+              color: account.checkedInToday === null ? "text-weak" : account.checkedInToday ? "status-success" : "status-warning"
+            })
           ])
         ]),
-        ui.col({ key: "hero", w: "full", gap: 2 }, [
-          ui.text(credits(account.totalCredits), { size: 28, weight: "bold", lineHeight: 32 }),
-          ui.text(I18n.T("workbuddy.totalRemaining"), { size: 11, color: "text-weak" })
+        ui.divider({ key: "heading-divider" }),
+        ui.row({ key: "hero", w: "full", gap: 8, align: "end", wrap: true }, [
+          ui.text(credits(account.totalCredits), { size: 26, weight: "bold", lineHeight: 30, tabular: true }),
+          ui.text(I18n.T("workbuddy.totalRemaining"), { size: 13, color: "text-weak", pb: 3 })
         ]),
-        ui.row({ key: "stats", w: "full", gap: 8 }, [
+        ui.row({ key: "stats", w: "full", gap: 12, wrap: true }, [
           stat(
             "base",
             I18n.T("workbuddy.planBase"),
@@ -1477,15 +1586,16 @@ function setupWorkBuddy(ctx, hub) {
             credits((_d = (_c = account.rewardCredits) == null ? void 0 : _c.remaining) != null ? _d : account.bonusRewards)
           )
         ]),
-        ui.col({ key: "overview", w: "full", gap: 8 }, [
-          ui.text(I18n.T("workbuddy.creditOverview"), { size: 12, weight: "semibold" }),
+        ui.divider({ key: "overview-divider" }),
+        ui.col({ key: "overview", w: "full", gap: 12 }, [
+          ui.text(I18n.T("workbuddy.creditOverview"), { size: 14, weight: "semibold", role: "heading" }),
           category(view, account, "base", I18n.T("workbuddy.planBase"), account.baseCredits),
           category(view, account, "reward", I18n.T("workbuddy.reward"), account.rewardCredits)
         ])
       ]
     );
   }
-  function workBuddyDialog(view) {
+  function workBuddyDialog(view, narrow, controls) {
     var _a, _b;
     const accounts = (_a = result == null ? void 0 : result.accounts) != null ? _a : [];
     const allCheckedIn = accounts.length > 0 && accounts.every((account) => account.checkedInToday === true);
@@ -1531,78 +1641,62 @@ function setupWorkBuddy(ctx, hub) {
         })
       );
     }
-    body.push(
-      ui.row(
-        {
-          key: "checkin",
-          w: "full",
-          gap: 12,
-          align: "center",
-          pad: 12,
-          radius: 10,
-          fill: "surface-1",
-          border: "border-weak",
-          borderWidth: 1,
-          wrap: true
-        },
-        [
-          ui.col({ key: "checkin-copy", grow: 1, minW: 160, gap: 2 }, [
-            ui.text(I18n.T("workbuddy.checkinTitle"), { size: 13, weight: "semibold" }),
-            ui.text(batchStatus, {
-              size: 11,
-              color: "text-weak",
-              role: "status",
-              wrap: true
-            })
-          ]),
-          ui.row({ key: "checkin-actions", gap: 8, align: "center" }, [
-            ui.button({
-              key: "checkin-all",
-              text: checkingIn ? I18n.T("workbuddy.checkingIn") : allCheckedIn ? I18n.T("workbuddy.allCheckedIn") : I18n.T("workbuddy.checkinAll"),
-              variant: "primary",
-              size: "small",
-              loading: checkingIn,
-              disabled: checkingIn || loading || allCheckedIn || !accounts.some((account) => account.checkedInToday === false),
-              onPress: view.Handler(() => {
-                task.spawn(checkinAll);
-              })
-            }),
-            ui.button({
-              key: "refresh",
-              text: I18n.T("common.refresh"),
-              variant: "ghost",
-              size: "small",
-              loading,
-              disabled: loading || checkingIn,
-              onPress: view.Handler(() => {
-                task.spawn(() => load(true));
-              })
-            })
-          ])
-        ]
-      )
-    );
     if (result && accounts.length === 0 && !loading && !failed) {
       body.push(
-        ui.text(I18n.T("workbuddy.empty"), {
-          key: "empty",
-          size: 12,
-          color: "text-weak",
-          wrap: true
-        })
+        ui.col({ key: "empty", w: "full", pad: 20, radius: 8, border: "border-base", fill: "surface-1" }, [
+          ui.text(I18n.T("workbuddy.empty"), { size: 13, color: "text-weak", textAlign: "center", wrap: true })
+        ])
       );
     }
-    for (const account of accounts) body.push(accountCard(view, account));
-    return ui.col({ key: "workbuddy-dialog", w: "full", h: "full", minH: 0 }, [
-      ui.dialogHeader({
-        key: "header",
-        title: I18n.T("workbuddy.title"),
-        description: I18n.T("workbuddy.description"),
-        closeLabel: I18n.T("common.close")
+    if (narrow || accounts.length < 2) {
+      for (const account of accounts) body.push(accountCard(view, account, false));
+    } else {
+      for (let i = 0; i < accounts.length; i += 2) {
+        const pair = accounts.slice(i, i + 2);
+        body.push(ui.row(
+          { key: `pair:${pair[0].providerId}`, w: "full", gap: 16, wrap: true, align: "stretch" },
+          pair.map((account) => accountCard(view, account, true))
+        ));
+      }
+    }
+    const checkin = ui.row({ key: "checkin", minW: 0, shrink: true, gap: 10, wrap: true, align: "center" }, [
+      ui.col({ key: "checkin-copy", maxW: 280, minW: 0, shrink: true, gap: 2 }, [
+        ui.text(I18n.T("workbuddy.checkinTitle"), { size: 13, weight: "semibold" }),
+        batchStatus ? ui.text(batchStatus, { size: 12, color: "text-weak", role: "status", wrap: true }) : null
+      ]),
+      ui.button({
+        key: "checkin-all",
+        text: checkingIn ? I18n.T("workbuddy.checkingIn") : allCheckedIn ? I18n.T("workbuddy.allCheckedIn") : I18n.T("workbuddy.checkinAll"),
+        variant: "neutral",
+        loading: checkingIn,
+        disabled: checkingIn || loading || allCheckedIn || !accounts.some((account) => account.checkedInToday === false),
+        onPress: view.Handler(() => {
+          task.spawn(checkinAll);
+        })
       }),
+      ui.button({
+        key: "refresh",
+        text: I18n.T("common.refresh"),
+        variant: "ghost",
+        loading,
+        disabled: loading || checkingIn,
+        onPress: view.Handler(() => {
+          task.spawn(() => load(true));
+        })
+      })
+    ]);
+    return ui.col({ key: "workbuddy-dialog", w: "full", h: "full", minH: 0 }, [
+      controls.headerClose(),
+      ui.row({ key: "header", w: "full", pl: 16, pr: 52, py: 16, gap: 12, wrap: true, align: "center" }, [
+        ui.col({ key: "title-group", w: narrow ? "full" : void 0, grow: 1, shrink: true, minW: narrow ? 0 : 245, gap: 4 }, [
+          ui.text(I18n.T("workbuddy.title"), { size: 15, weight: "semibold", lineHeight: 20, role: "heading", wrap: true }),
+          ui.text(I18n.T("workbuddy.description"), { size: 13, color: "text-weak", wrap: true })
+        ]),
+        checkin
+      ]),
       ui.divider({ key: "header-divider" }),
       ui.col(
-        { key: "body", w: "full", grow: 1, minH: 0, scrollY: true, px: 16, py: 12, gap: 12 },
+        { key: "body", w: "full", grow: 1, minH: 0, shrink: true, scrollY: true, pad: 16, gap: 16 },
         body
       ),
       ui.divider({ key: "footer-divider" }),
@@ -1621,44 +1715,34 @@ function setupWorkBuddy(ctx, hub) {
             result ? I18n.T("workbuddy.lastChecked", {
               date: I18n.Date(result.lastUpdated, "dateTime")
             }) : I18n.T("workbuddy.waiting"),
-            { size: 11, color: "text-weak", truncate: true }
+            { size: 12, color: "text-weak", shrink: true, minW: 0, wrap: true }
           ),
-          ui.button({
-            key: "close",
-            text: I18n.T("common.close"),
-            variant: "neutral",
-            onPress: view.Handler(closeWorkBuddy)
-          })
+          controls.footerClose()
         ]
       )
     ]);
   }
-  ctx.AddDialog({
+  const showWorkBuddy = addWideDialog(ctx, hub, {
     id: "workbuddy-usage",
-    title: I18n.T("workbuddy.title"),
-    size: "x-large",
-    render: (view) => {
-      var _a;
-      return view.Memo(
-        "workbuddy",
-        `${changed.Version()}|${(_a = result == null ? void 0 : result.lastUpdated) != null ? _a : 0}|${loading}|${failed}|${checkingIn}`,
-        () => workBuddyDialog(view)
-      );
-    },
-    onDismiss: () => {
-      hub.set(null);
+    title: () => I18n.T("workbuddy.title"),
+    closeLabel: () => I18n.T("common.close"),
+    close: closeWorkBuddy,
+    render: (view, controls) => {
+      const narrow = Layout.Narrow();
+      return view.Memo("workbuddy", `${changed.Version()}|${narrow}`, () => workBuddyDialog(view, narrow, controls));
     }
   });
-  ctx.AddTitlebarItem({
+  addSidebarAction(ctx, hub, {
     id: "workbuddy-usage",
-    show: () => ({
-      label: (result == null ? void 0 : result.combinedBalanceText) ? `${I18n.T("workbuddy.shortTitle")} (${result.combinedBalanceText})` : I18n.T("workbuddy.shortTitle"),
-      title: `opencode-desktop-manager: ${I18n.T("workbuddy.open")}`,
-      icon: "brain",
-      pressed: hub.active() === "workbuddy-usage"
-    }),
+    order: 30,
+    icon: "brain",
+    label: () => I18n.T("workbuddy.shortTitle"),
+    summary: () => {
+      changed.Version();
+      return result == null ? void 0 : result.combinedBalanceText;
+    },
     run: () => {
-      if (Dialog.IsOpen("workbuddy-usage")) closeWorkBuddy();
+      if (hub.active() === "workbuddy-usage") closeWorkBuddy();
       else openWorkBuddy();
     }
   });

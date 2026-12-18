@@ -11,6 +11,7 @@ async function copyStatic() {
   await mkdir(resolve(outdir, "locales"), { recursive: true })
   await cp(resolve(root, "rune-gui/plugin.toml"), resolve(outdir, "plugin.toml"))
   await cp(resolve(root, "rune-gui/locales"), resolve(outdir, "locales"), { recursive: true })
+  await cp(resolve(root, "rune-gui/icons"), resolve(outdir, "icons"), { recursive: true })
 }
 
 const copyPlugin = {

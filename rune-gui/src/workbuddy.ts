@@ -1,5 +1,7 @@
 import type { DialogHub } from "./dialog-hub"
+import { addSidebarAction } from "./sidebar-action"
 import { parseDate, unwrapResponse } from "./util"
+import { addWideDialog, type DialogControls } from "./wide-dialog"
 
 interface CreditSummary {
   remaining: number | null
@@ -47,11 +49,13 @@ interface CheckinPayload {
   results: { success: boolean }[]
 }
 
+const MIN_ACCOUNT_CARD_WIDTH = 390
+
 export function setupWorkBuddy(ctx: WindowContext, hub: DialogHub): void {
   const ui: UiLibrary = require("@opencode/ui")
   const I18n = ctx.GetService("I18n")
   const Server = ctx.GetService("Server")
-  const Dialog = ctx.GetService("Dialog")
+  const Layout = ctx.GetService("Layout")
 
   const changed = ctx.CreateSignal()
   let result: SummaryResult | undefined
@@ -191,76 +195,60 @@ export function setupWorkBuddy(ctx: WindowContext, hub: DialogHub): void {
   task.spawn(() => load(false))
 
   function openWorkBuddy(): void {
-    hub.set("workbuddy-usage")
-    Dialog.Open("workbuddy-usage")
+    showWorkBuddy()
     task.spawn(() => load(false))
   }
 
   function closeWorkBuddy(): void {
-    Dialog.Close()
-    hub.set(null)
+    if (hub.active() === "workbuddy-usage") hub.set(null)
   }
 
   function meter(percent: number): UiNode {
     const value = Math.max(0, Math.min(100, percent))
-    return ui.box({ key: "meter", w: "full", h: 6, radius: 3, fill: "surface-3", clip: true }, [
-      ui.box({ key: "meter-fill", h: 6, w: `${value}%`, radius: 3, fill: "accent" }),
+    return ui.box({ key: "meter", w: "full", h: 8, radius: 4, fill: "surface-3" }, [
+      ui.box({ key: "meter-fill", h: 8, w: `${value}%`, radius: 4, fill: "accent" }),
     ])
   }
 
   function stat(key: string, label: string, value: string): UiNode {
-    return ui.col(
-      { key, grow: 1, minW: 0, gap: 2, px: 12, py: 8, radius: 8, fill: "surface-2" },
-      [
-        ui.text(label, { size: 11, color: "text-weak" }),
-        ui.text(`${value} ${I18n.T("workbuddy.credits")}`, {
-          size: 15,
-          weight: "semibold",
-          truncate: true,
-        }),
-      ],
-    )
+    return ui.col({ key, grow: 1, w: 140, minW: 120, gap: 4 }, [
+      ui.text(label, { size: 12, color: "text-weak", wrap: true }),
+      ui.row({ key: "value", gap: 4, align: "end", wrap: true }, [
+        ui.text(value, { size: 18, weight: "semibold", tabular: true, wrap: true, minW: 0 }),
+        ui.text(I18n.T("workbuddy.credits"), { size: 11, color: "text-weak", pb: 2 }),
+      ]),
+    ])
   }
 
   function rewardRow(packageInfo: CreditPackage, selected: "valid" | "expired", index: number): UiNode {
-    return ui.col(
-      {
-        key: `reward-row:${index}`,
-        w: "full",
-        gap: 2,
-        px: 8,
-        py: 6,
-        radius: 6,
-        fill: "surface-3",
-      },
-      [
-        ui.text(I18n.T("workbuddy.rewardName"), { size: 11, weight: "medium" }),
-        ui.text(
-          `${selected === "expired" ? I18n.T("workbuddy.unusedAtExpiry") : I18n.T("workbuddy.remaining")} ${credits(packageInfo.remaining)}`,
-          { size: 12, weight: "semibold" },
-        ),
-        ui.text(
-          I18n.T("workbuddy.rewardMeta", {
-            used: credits(packageInfo.used),
-            expires: packageInfo.expiresAt
-              ? expiry(packageInfo.expiresAt)
-              : I18n.T("workbuddy.expiresUnavailable"),
-            source: packageInfo.source,
+    return ui.col({ key: `reward-row:${index}`, w: "full" }, [
+      index > 0 ? ui.divider() : null,
+      ui.row({ w: "full", py: 9, gap: 8, wrap: true, justify: "between", align: "center" }, [
+        ui.col({ key: "copy", minW: 180, grow: 1, shrink: true, gap: 3 }, [
+          ui.text(I18n.T("workbuddy.rewardName"), { size: 12, weight: "semibold", wrap: true }),
+          ui.text(
+            I18n.T("workbuddy.rewardMeta", {
+              used: credits(packageInfo.used),
+              expires: expiry(packageInfo.expiresAt),
+              source: packageInfo.source,
+            }),
+            { size: 11, color: "text-weak", wrap: true },
+          ),
+        ]),
+        ui.row({ key: "remaining", gap: 5, align: "center", wrap: true }, [
+          ui.text(I18n.T(selected === "expired" ? "workbuddy.unusedAtExpiry" : "workbuddy.remaining"), {
+            size: 11,
+            color: "text-weak",
           }),
-          { size: 10, color: "text-weak", wrap: true },
-        ),
-      ],
-    )
+          ui.text(credits(packageInfo.remaining), { size: 14, weight: "semibold", tabular: true }),
+        ]),
+      ]),
+    ])
   }
 
   function rewardDetails(view: View, account: Account): UiNode {
     const selected = rewardTab[account.providerId] ?? "valid"
-    const packages = account.rewardCreditPackages
-    const list = packages ? packages[selected] : null
-    const items: UiSegmentedItem[] = [
-      { id: "valid", icon: "check", label: I18n.T("workbuddy.valid") },
-      { id: "expired", icon: "clock", label: I18n.T("workbuddy.expired") },
-    ]
+    const list = account.rewardCreditPackages?.[selected] ?? null
     let content: UiNode
     if (list === null) {
       content = ui.text(I18n.T("workbuddy.rewardUnavailable"), {
@@ -276,7 +264,7 @@ export function setupWorkBuddy(ctx: WindowContext, hub: DialogHub): void {
       )
     } else {
       content = ui.col(
-        { key: `reward-list:${account.providerId}`, w: "full", gap: 6 },
+        { key: "reward-list", w: "full" },
         list.map((packageInfo, index) => rewardRow(packageInfo, selected, index)),
       )
     }
@@ -284,28 +272,40 @@ export function setupWorkBuddy(ctx: WindowContext, hub: DialogHub): void {
       {
         key: `reward:${account.providerId}`,
         w: "full",
-        gap: 6,
+        gap: 8,
         mt: 4,
-        pad: 10,
+        px: 12,
+        py: 10,
         radius: 8,
-        fill: "surface-2",
+        fill: "bg-base",
+        border: "border-base",
       },
       [
-        ui.text(I18n.T("workbuddy.rewardDetails"), { size: 12, weight: "semibold" }),
-        ui.text(I18n.T("workbuddy.rewardDetailsDescription"), {
-          size: 11,
-          color: "text-weak",
-          wrap: true,
-        }),
-        ui.segmented({
+        ui.col({ key: "heading", gap: 3 }, [
+          ui.text(I18n.T("workbuddy.rewardDetails"), { size: 13, weight: "semibold", role: "heading" }),
+          ui.text(I18n.T("workbuddy.rewardDetailsDescription"), { size: 11, color: "text-weak", wrap: true }),
+        ]),
+        ui.row({
           key: `reward-tabs:${account.providerId}`,
-          items,
-          value: selected,
-          onChange: view.Handler((event) => {
-            rewardTab[account.providerId] = event.value === "expired" ? "expired" : "valid"
-            changed.Fire()
+          role: "group",
+          label: I18n.T("workbuddy.creditValidity"),
+          gap: 4,
+          wrap: true,
+          align: "center",
+        }, (["valid", "expired"] as const).map((kind) =>
+          ui.button({
+            key: kind,
+            text: I18n.T(kind === "valid" ? "workbuddy.valid" : "workbuddy.expired"),
+            size: "small",
+            variant: selected === kind ? "neutral" : "ghost",
+            pressed: selected === kind,
+            onPress: view.Handler(() => {
+              if (selected === kind) return
+              rewardTab[account.providerId] = kind
+              changed.Fire()
+            }),
           }),
-        }),
+        )),
         content,
       ],
     )
@@ -327,20 +327,16 @@ export function setupWorkBuddy(ctx: WindowContext, hub: DialogHub): void {
         : summary?.earliestExpiry
           ? I18n.T("workbuddy.nearestExpiry", { date: expiry(summary.earliestExpiry) })
           : I18n.T("workbuddy.nearestExpiryUnavailable")
-    return ui.col({ key: `category:${kind}:${account.providerId}`, w: "full", gap: 4 }, [
-      ui.text(label, { size: 12, weight: "medium" }),
-      ui.text(timing, { size: 11, color: "text-weak", wrap: true }),
-      ui.text(
-        `${I18n.T("workbuddy.usedOf", {
-          used: credits(summary?.used),
-          total: credits(summary?.total),
-        })}${
-          percent !== null
-            ? ` · ${I18n.T("workbuddy.percentRemaining", { percent })}`
-            : ` · ${I18n.T("workbuddy.remainingUnavailable")}`
-        }`,
-        { size: 11, color: "text-weak", wrap: true },
-      ),
+    const usage = I18n.T("workbuddy.usedOf", { used: credits(summary?.used), total: credits(summary?.total) })
+    const balance = percent !== null
+      ? I18n.T("workbuddy.percentRemaining", { percent })
+      : I18n.T("workbuddy.remainingUnavailable")
+    return ui.col({ key: `category:${kind}`, w: "full", gap: 6 }, [
+      ui.text(label, { size: 13, weight: "medium" }),
+      ui.row({ key: "meta", w: "full", justify: "between", align: "center", gap: 6, wrap: true }, [
+        ui.text(timing, { size: 12, color: "text-weak", shrink: true, minW: 0, wrap: true }),
+        ui.text(`${usage} · ${balance}`, { size: 12, color: "text-weak", shrink: true, minW: 0, wrap: true }),
+      ]),
       percent !== null
         ? meter(percent)
         : ui.text(I18n.T("workbuddy.usageUnavailable"), {
@@ -352,7 +348,8 @@ export function setupWorkBuddy(ctx: WindowContext, hub: DialogHub): void {
     ])
   }
 
-  function accountCard(view: View, account: Account): UiNode {
+  function accountCard(view: View, account: Account, tiled: boolean): UiNode {
+    const name = accountName(account)
     const status =
       account.checkedInToday === null
         ? I18n.T("workbuddy.statusUnavailable")
@@ -362,63 +359,49 @@ export function setupWorkBuddy(ctx: WindowContext, hub: DialogHub): void {
     return ui.col(
       {
         key: account.providerId,
-        w: "full",
-        gap: 10,
-        pad: 12,
+        w: tiled ? MIN_ACCOUNT_CARD_WIDTH : "full",
+        minW: tiled ? MIN_ACCOUNT_CARD_WIDTH : 0,
+        grow: tiled ? 1 : undefined,
+        gap: 12,
+        pad: 16,
         radius: 10,
         fill: "surface-1",
-        border: "border-weak",
-        borderWidth: 1,
+        border: "border-base",
+        role: "group",
+        label: name,
       },
       [
-        ui.row({ key: "account-head", w: "full", gap: 10, align: "start" }, [
-          ui.box(
-            {
-              key: "avatar",
-              w: 32,
-              h: 32,
-              radius: 16,
-              fill: "accent-subtle",
-              center: true,
-            },
-            [ui.icon("brain", { size: 16, color: "accent" })],
-          ),
-          ui.col({ key: "account-copy", grow: 1, minW: 0, gap: 3 }, [
-            ui.row({ key: "name-row", gap: 8, align: "center", wrap: true }, [
-              ui.text(accountName(account), { size: 14, weight: "semibold", truncate: true }),
-              account.modelsCount !== null
-                ? ui.pill({
-                    key: "models",
-                    text: I18n.T("workbuddy.modelsReady", { count: account.modelsCount }),
-                    tone: "accent",
-                  })
-                : null,
+        ui.row({ key: "account-head", w: "full", gap: 10, align: "center", justify: "between", wrap: true }, [
+          ui.row({ key: "identity", grow: 1, shrink: true, minW: 180, gap: 10, align: "center" }, [
+            ui.box({ key: "avatar", w: 40, h: 40, radius: 10, fill: "bg-base", border: "border-base", center: true }, [
+              ui.icon("brain", { size: 19, color: "accent" }),
             ]),
-            ui.row({ key: "gas-row", gap: 8, align: "center", wrap: true }, [
-              ui.text(I18n.T("workbuddy.buddyGas"), { size: 11, color: "text-weak" }),
-              account.streakDays !== null
-                ? ui.text(I18n.T("workbuddy.streak", { days: account.streakDays }), {
-                    size: 11,
-                    color: "status-warning",
-                  })
-                : null,
-              ui.text(status, {
-                size: 11,
-                color:
-                  account.checkedInToday === false
-                    ? "status-warning"
-                    : account.checkedInToday === null
-                      ? "text-weaker"
-                      : "status-success",
+            ui.col({ key: "account-copy", grow: 1, minW: 0, shrink: true, gap: 3, align: "start" }, [
+              ui.text(name, { size: 14, weight: "semibold", role: "heading", dir: "auto", wrap: true }),
+              account.modelsCount === null ? null : ui.badge({
+                key: "models",
+                text: I18n.T("workbuddy.modelsReady", { count: account.modelsCount }),
               }),
             ]),
           ]),
+          ui.row({ key: "gas", role: "group", label: I18n.T("workbuddy.status"), gap: 7, align: "center", wrap: true }, [
+            ui.text(I18n.T("workbuddy.buddyGas"), { size: 12, weight: "medium" }),
+            account.streakDays === null ? null : ui.badge({
+              key: "streak",
+              text: I18n.T("workbuddy.streak", { days: account.streakDays }),
+            }),
+            ui.text(status, {
+              size: 12,
+              color: account.checkedInToday === null ? "text-weak" : account.checkedInToday ? "status-success" : "status-warning",
+            }),
+          ]),
         ]),
-        ui.col({ key: "hero", w: "full", gap: 2 }, [
-          ui.text(credits(account.totalCredits), { size: 28, weight: "bold", lineHeight: 32 }),
-          ui.text(I18n.T("workbuddy.totalRemaining"), { size: 11, color: "text-weak" }),
+        ui.divider({ key: "heading-divider" }),
+        ui.row({ key: "hero", w: "full", gap: 8, align: "end", wrap: true }, [
+          ui.text(credits(account.totalCredits), { size: 26, weight: "bold", lineHeight: 30, tabular: true }),
+          ui.text(I18n.T("workbuddy.totalRemaining"), { size: 13, color: "text-weak", pb: 3 }),
         ]),
-        ui.row({ key: "stats", w: "full", gap: 8 }, [
+        ui.row({ key: "stats", w: "full", gap: 12, wrap: true }, [
           stat(
             "base",
             I18n.T("workbuddy.planBase"),
@@ -430,8 +413,9 @@ export function setupWorkBuddy(ctx: WindowContext, hub: DialogHub): void {
             credits(account.rewardCredits?.remaining ?? account.bonusRewards),
           ),
         ]),
-        ui.col({ key: "overview", w: "full", gap: 8 }, [
-          ui.text(I18n.T("workbuddy.creditOverview"), { size: 12, weight: "semibold" }),
+        ui.divider({ key: "overview-divider" }),
+        ui.col({ key: "overview", w: "full", gap: 12 }, [
+          ui.text(I18n.T("workbuddy.creditOverview"), { size: 14, weight: "semibold", role: "heading" }),
           category(view, account, "base", I18n.T("workbuddy.planBase"), account.baseCredits),
           category(view, account, "reward", I18n.T("workbuddy.reward"), account.rewardCredits),
         ]),
@@ -439,7 +423,7 @@ export function setupWorkBuddy(ctx: WindowContext, hub: DialogHub): void {
     )
   }
 
-  function workBuddyDialog(view: View): UiNode {
+  function workBuddyDialog(view: View, narrow: boolean, controls: DialogControls): UiNode {
     const accounts = result?.accounts ?? []
     const allCheckedIn =
       accounts.length > 0 && accounts.every((account) => account.checkedInToday === true)
@@ -488,89 +472,69 @@ export function setupWorkBuddy(ctx: WindowContext, hub: DialogHub): void {
       )
     }
 
-    body.push(
-      ui.row(
-        {
-          key: "checkin",
-          w: "full",
-          gap: 12,
-          align: "center",
-          pad: 12,
-          radius: 10,
-          fill: "surface-1",
-          border: "border-weak",
-          borderWidth: 1,
-          wrap: true,
-        },
-        [
-          ui.col({ key: "checkin-copy", grow: 1, minW: 160, gap: 2 }, [
-            ui.text(I18n.T("workbuddy.checkinTitle"), { size: 13, weight: "semibold" }),
-            ui.text(batchStatus, {
-              size: 11,
-              color: "text-weak",
-              role: "status",
-              wrap: true,
-            }),
-          ]),
-          ui.row({ key: "checkin-actions", gap: 8, align: "center" }, [
-            ui.button({
-              key: "checkin-all",
-              text: checkingIn
-                ? I18n.T("workbuddy.checkingIn")
-                : allCheckedIn
-                  ? I18n.T("workbuddy.allCheckedIn")
-                  : I18n.T("workbuddy.checkinAll"),
-              variant: "primary",
-              size: "small",
-              loading: checkingIn,
-              disabled:
-                checkingIn ||
-                loading ||
-                allCheckedIn ||
-                !accounts.some((account) => account.checkedInToday === false),
-              onPress: view.Handler(() => {
-                task.spawn(checkinAll)
-              }),
-            }),
-            ui.button({
-              key: "refresh",
-              text: I18n.T("common.refresh"),
-              variant: "ghost",
-              size: "small",
-              loading,
-              disabled: loading || checkingIn,
-              onPress: view.Handler(() => {
-                task.spawn(() => load(true))
-              }),
-            }),
-          ]),
-        ],
-      ),
-    )
-
     if (result && accounts.length === 0 && !loading && !failed) {
       body.push(
-        ui.text(I18n.T("workbuddy.empty"), {
-          key: "empty",
-          size: 12,
-          color: "text-weak",
-          wrap: true,
-        }),
+        ui.col({ key: "empty", w: "full", pad: 20, radius: 8, border: "border-base", fill: "surface-1" }, [
+          ui.text(I18n.T("workbuddy.empty"), { size: 13, color: "text-weak", textAlign: "center", wrap: true }),
+        ]),
       )
     }
 
-    for (const account of accounts) body.push(accountCard(view, account))
+    if (narrow || accounts.length < 2) {
+      for (const account of accounts) body.push(accountCard(view, account, false))
+    } else {
+      // Two equal account cards per row, or one at a time when they no longer fit.
+      for (let i = 0; i < accounts.length; i += 2) {
+        const pair = accounts.slice(i, i + 2)
+        body.push(ui.row({ key: `pair:${pair[0].providerId}`, w: "full", gap: 16, wrap: true, align: "stretch" },
+          pair.map((account) => accountCard(view, account, true)),
+        ))
+      }
+    }
+
+    const checkin = ui.row({ key: "checkin", minW: 0, shrink: true, gap: 10, wrap: true, align: "center" }, [
+      ui.col({ key: "checkin-copy", maxW: 280, minW: 0, shrink: true, gap: 2 }, [
+        ui.text(I18n.T("workbuddy.checkinTitle"), { size: 13, weight: "semibold" }),
+        batchStatus ? ui.text(batchStatus, { size: 12, color: "text-weak", role: "status", wrap: true }) : null,
+      ]),
+      ui.button({
+        key: "checkin-all",
+        text: checkingIn
+          ? I18n.T("workbuddy.checkingIn")
+          : allCheckedIn
+            ? I18n.T("workbuddy.allCheckedIn")
+            : I18n.T("workbuddy.checkinAll"),
+        variant: "neutral",
+        loading: checkingIn,
+        disabled: checkingIn || loading || allCheckedIn || !accounts.some((account) => account.checkedInToday === false),
+        onPress: view.Handler(() => {
+          task.spawn(checkinAll)
+        }),
+      }),
+      ui.button({
+        key: "refresh",
+        text: I18n.T("common.refresh"),
+        variant: "ghost",
+        loading,
+        disabled: loading || checkingIn,
+        onPress: view.Handler(() => {
+          task.spawn(() => load(true))
+        }),
+      }),
+    ])
 
     return ui.col({ key: "workbuddy-dialog", w: "full", h: "full", minH: 0 }, [
-      ui.dialogHeader({
-        key: "header",
-        title: I18n.T("workbuddy.title"),
-        description: I18n.T("workbuddy.description"),
-        closeLabel: I18n.T("common.close"),
-      }),
+      controls.headerClose(),
+      ui.row({ key: "header", w: "full", pl: 16, pr: 52, py: 16, gap: 12, wrap: true, align: "center" }, [
+        ui.col({ key: "title-group", w: narrow ? "full" : undefined, grow: 1, shrink: true, minW: narrow ? 0 : 245, gap: 4 }, [
+          ui.text(I18n.T("workbuddy.title"), { size: 15, weight: "semibold", lineHeight: 20, role: "heading", wrap: true }),
+          ui.text(I18n.T("workbuddy.description"), { size: 13, color: "text-weak", wrap: true }),
+        ]),
+        checkin,
+      ]),
       ui.divider({ key: "header-divider" }),
       ui.col(
-        { key: "body", w: "full", grow: 1, minH: 0, scrollY: true, px: 16, py: 12, gap: 12 },
+        { key: "body", w: "full", grow: 1, minH: 0, shrink: true, scrollY: true, pad: 16, gap: 16 },
         body,
       ),
       ui.divider({ key: "footer-divider" }),
@@ -591,46 +555,36 @@ export function setupWorkBuddy(ctx: WindowContext, hub: DialogHub): void {
                   date: I18n.Date(result.lastUpdated, "dateTime"),
                 })
               : I18n.T("workbuddy.waiting"),
-            { size: 11, color: "text-weak", truncate: true },
+            { size: 12, color: "text-weak", shrink: true, minW: 0, wrap: true },
           ),
-          ui.button({
-            key: "close",
-            text: I18n.T("common.close"),
-            variant: "neutral",
-            onPress: view.Handler(closeWorkBuddy),
-          }),
+          controls.footerClose(),
         ],
       ),
     ])
   }
 
-  ctx.AddDialog({
+  const showWorkBuddy = addWideDialog(ctx, hub, {
     id: "workbuddy-usage",
-    title: I18n.T("workbuddy.title"),
-    size: "x-large",
-    render: (view) =>
-      view.Memo(
-        "workbuddy",
-        `${changed.Version()}|${result?.lastUpdated ?? 0}|${loading}|${failed}|${checkingIn}`,
-        () => workBuddyDialog(view),
-      ),
-    onDismiss: () => {
-      hub.set(null)
+    title: () => I18n.T("workbuddy.title"),
+    closeLabel: () => I18n.T("common.close"),
+    close: closeWorkBuddy,
+    render: (view, controls) => {
+      const narrow = Layout.Narrow()
+      return view.Memo("workbuddy", `${changed.Version()}|${narrow}`, () => workBuddyDialog(view, narrow, controls))
     },
   })
 
-  ctx.AddTitlebarItem({
+  addSidebarAction(ctx, hub, {
     id: "workbuddy-usage",
-    show: () => ({
-      label: result?.combinedBalanceText
-        ? `${I18n.T("workbuddy.shortTitle")} (${result.combinedBalanceText})`
-        : I18n.T("workbuddy.shortTitle"),
-      title: `opencode-desktop-manager: ${I18n.T("workbuddy.open")}`,
-      icon: "brain",
-      pressed: hub.active() === "workbuddy-usage",
-    }),
+    order: 30,
+    icon: "brain",
+    label: () => I18n.T("workbuddy.shortTitle"),
+    summary: () => {
+      changed.Version()
+      return result?.combinedBalanceText
+    },
     run: () => {
-      if (Dialog.IsOpen("workbuddy-usage")) closeWorkBuddy()
+      if (hub.active() === "workbuddy-usage") closeWorkBuddy()
       else openWorkBuddy()
     },
   })

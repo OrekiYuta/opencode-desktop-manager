@@ -11,12 +11,12 @@ available for existing server modules.
 ### Rune GUI
 
 - **Session Manager** — Browse, group by project, search, reopen, and manage sessions from
-  the titlebar. Favorites and recent sessions are shown in separate sections, with
+  the bottom of the sidebar. Favorites and recent sessions are shown in separate sections, with
   expand/collapse controls, per-session actions, and a confirmation flow for deleting
   unfavorited sessions.
 - **Session Favorites** — Pin sessions from the session header, the Session Manager, or the
   command palette. Favorites are stored per server and older bookmark data is migrated.
-- **GitHub Copilot Usage** — Check plan, credits, and reset times from the titlebar.
+- **GitHub Copilot Usage** — Check plan, credits, and reset times from the sidebar.
 - **WorkBuddy Usage & Check-in** — Track multiple WorkBuddy accounts, balances, credit
   packages, and daily rewards, and check in from the dialog.
 
@@ -78,13 +78,14 @@ Clone the repository and reference its local directory in
 
 ## Use Session Manager
 
-Open **Session Manager** from the titlebar or command palette, or run `/sessions`.
-The dialog shows favorites and recent sessions grouped by project. Use the search field
-to filter by project, directory, session title, or session ID.
+Open **Session Manager** from the bottom of the sidebar or the command palette, or run
+`/sessions`. The centered dialog uses 90% of the OpenCode window's width and height.
+Favorites and recent sessions are grouped by project. Use the search field to filter by
+project, directory, session title, or session ID.
 
 - Use **Open** to switch to a session.
 - Use **Favorite** / **Unfavorite** on a card, or the star button in the session header, to
-  add or remove a favorite.
+  add or remove a favorite. The header star is outlined when unsaved and solid gold when saved.
 - Use **Delete** on a session card to delete that session after confirmation.
 - Use **Clear unfavorited** to permanently delete unfavorited, non-archived root sessions
   and their child sessions from the built-in service after confirmation. Favorite sessions
@@ -96,7 +97,7 @@ built-in server.
 ## View Copilot Usage
 
 1. Connect GitHub Copilot in OpenCode and make the intended connection active.
-2. In OpenCode Desktop, click **GitHub Copilot Usage** in the titlebar, or search for
+2. In OpenCode Desktop, click **GitHub Copilot Usage** at the bottom of the sidebar, or search for
    **Open GitHub Copilot Usage** in the command palette (or run `/copilot-usage`).
 3. The dialog checks for updated data every five minutes while the plugin is loaded and
    offers **Refresh**. Successful responses are cached for 60 seconds; requests are limited
@@ -117,8 +118,9 @@ not a stable GitHub public API.
 
 ## View WorkBuddy Usage
 
-Open **WorkBuddy Usage** from the titlebar or command palette (or run `/workbuddy`).
-The dialog shows each connected WorkBuddy account, total remaining credits, plan base and
+Open **WorkBuddy Usage** from the bottom of the sidebar or the command palette (or run
+`/workbuddy`). The dialog uses the same sizing as Session Manager and shows the connected
+accounts side by side when they fit. It shows total remaining credits, plan base and
 platform reward credit summaries, reward package details with valid/expired tabs, and
 daily check-in status. Use **Check In All Accounts** to claim available daily rewards for
 all eligible accounts. Data refreshes every five minutes and can be refreshed manually.
@@ -141,9 +143,9 @@ npm run dev
 
 ### Project layout
 
-- `rune-gui/` — Rune GUI plugin source (`plugin.toml`, locale JSON, TypeScript modules).
+- `rune-gui/` — Rune GUI plugin source (`plugin.toml`, locale JSON, icons, TypeScript modules).
   `rune-gui/build.mjs` bundles it to CommonJS at `dist/gui/init.js` and copies
-  `plugin.toml` and `locales/` into `dist/gui/`.
+  `plugin.toml`, `locales/`, and `icons/` into `dist/gui/`.
 - `src/` — Server modules and shared pure modules used by both the server and the Rune GUI
   (for example `src/session-manager/favorites.ts` and `src/session-manager/project-groups.ts`).
 - `tests/` — Node unit tests.

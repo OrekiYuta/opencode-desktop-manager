@@ -1,7 +1,9 @@
 import { findFavorite, type Favorite } from "../../src/session-manager/favorites"
 import { groupSessionsByProject, type ProjectGroup, type ProjectInfo } from "../../src/session-manager/project-groups"
 import type { DialogHub } from "./dialog-hub"
+import { addSidebarAction } from "./sidebar-action"
 import { currentServer, detailKey, updatedDescription } from "./util"
+import { addWideDialog, type DialogControls } from "./wide-dialog"
 
 interface ApiSession {
   id: string
@@ -20,7 +22,10 @@ interface Entry {
   description: string
 }
 
+type Section = "favorites" | "recent"
+
 const PAGE_SIZE = 100
+const MIN_RECENT_CARD_WIDTH = 280
 
 export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
   const ui: UiLibrary = require("@opencode/ui")
@@ -55,6 +60,9 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     query = text
     clearObject(searchCollapsed)
     changed.Fire()
+  })
+  editor.KeyPressed.Connect((key) => {
+    if (key === "Escape") closeManager()
   })
 
   function clearObject(target: Record<string, boolean>): void {
@@ -333,11 +341,16 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     clearObject(searchCollapsed)
   }
 
-  function closeManager(): void {
-    Dialog.Close()
-    hub.set(null)
+  function resetManager(): void {
+    editor.Blur()
     resetSearch()
     changed.Fire()
+  }
+
+  function closeManager(): void {
+    if (hub.active() !== "session-manager") return
+    hub.set(null)
+    resetManager()
   }
 
   async function openEntry(entry: Entry): Promise<boolean> {
@@ -356,13 +369,13 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
   }
 
   async function deleteEntry(entry: Entry): Promise<void> {
-    const confirmed = await Dialog.ConfirmAsync({
+    const confirmed = await confirmInManager({
       title: I18n.T("manager.deleteTitle"),
       body: I18n.T("manager.deleteBody", { title: entry.title }),
       confirmLabel: I18n.T("manager.deleteConfirm"),
       cancelLabel: I18n.T("common.cancel"),
       destructive: true,
-    })
+    }, `${entry.id}-delete`)
     if (!confirmed) return
     const response = await Server.RequestAsync(
       "DELETE",
@@ -405,13 +418,13 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
         Toast.Success(I18n.T("manager.clearNone"))
         return
       }
-      const confirmed = await Dialog.ConfirmAsync({
+      const confirmed = await confirmInManager({
         title: I18n.T("manager.clearTitle"),
         body: I18n.T("manager.clearBody", { count: targets.length }),
         confirmLabel: I18n.T("manager.clearConfirm"),
         cancelLabel: I18n.T("common.cancel"),
         destructive: true,
-      })
+      }, "clear")
       if (!confirmed) return
       const latest = new Set(
         favorites
@@ -468,16 +481,15 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     }
   }
 
-  function version(view: View): string {
-    return [
-      changed.Version(),
-      favorites.Version(),
-      editor.Version(),
-      Layout.Narrow() ? "narrow" : "wide",
-    ].join("|")
+  async function confirmInManager(spec: DialogConfirmSpec, returnTo: string): Promise<boolean> {
+    const confirmed = await Dialog.ConfirmAsync(spec)
+    if (hub.active() === "session-manager") {
+      Layout.Focus(confirmed ? "search" : returnTo)
+    }
+    return confirmed
   }
 
-  function sessionCard(view: View, kind: "favorites" | "recent", entry: Entry): UiNode {
+  function sessionCard(view: View, kind: Section, entry: Entry, tiled: boolean): UiNode {
     const actions: UiNode[] = [
       ui.button({
         key: `${entry.id}-open`,
@@ -530,17 +542,19 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     return ui.col(
       {
         key: `${kind}:${entry.serverID}:${entry.id}`,
-        w: "full",
+        w: tiled ? MIN_RECENT_CARD_WIDTH : "full",
+        minW: tiled ? MIN_RECENT_CARD_WIDTH : 0,
+        grow: tiled ? 1 : undefined,
+        justify: "between",
         gap: 8,
         pad: 10,
         radius: 6,
-        fill: "surface-1",
-        border: "border-weak",
-        borderWidth: 1,
+        fill: "bg-base",
+        border: "border-base",
       },
       [
-        ui.col({ key: "copy", w: "full", gap: 3 }, [
-          ui.text(entry.title, { size: 13, weight: "semibold", wrap: true, lineHeight: 18 }),
+        ui.col({ key: "copy", w: "full", minW: 0, gap: 3 }, [
+          ui.text(entry.title, { size: 13, weight: "semibold", wrap: true, lineHeight: 18, dir: "auto" }),
           ui.text(entry.description, { size: 11, color: "text-weak", wrap: true }),
         ]),
         ui.row(
@@ -551,57 +565,73 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     )
   }
 
-  function groupNode(view: View, kind: "favorites" | "recent", group: ProjectGroup<Entry>): UiNode {
+  function groupCards(view: View, kind: Section, entries: Entry[], narrow: boolean): UiNode {
+    const tiled = kind === "recent" && !narrow && entries.length > 1
+    const cards: UiNode[] = []
+    if (tiled) {
+      // Give each pair a minimum card width. A pair stacks when its pane is too small.
+      for (let i = 0; i < entries.length; i += 2) {
+        const pair = entries.slice(i, i + 2)
+        cards.push(ui.row({ key: `pair:${pair[0].id}`, w: "full", wrap: true, align: "stretch", gap: 8 },
+          pair.map((entry) => sessionCard(view, kind, entry, true)),
+        ))
+      }
+    } else {
+      for (const entry of entries) cards.push(sessionCard(view, kind, entry, false))
+    }
+    return ui.col({ key: "cards", w: "full", gap: 8, pad: 10 }, cards)
+  }
+
+  function groupNode(view: View, kind: Section, group: ProjectGroup<Entry>, narrow: boolean): UiNode {
     const key = `${kind}:${group.key}`
     const expanded = isExpanded(key)
-    return ui.col({ key: `group:${key}`, w: "full", gap: 6, pt: 4 }, [
+    const count = group.sessions.length
+    return ui.col({ key: `group:${key}`, w: "full", radius: 8, border: "border-base" }, [
       ui.row(
         {
           key: `head:${key}`,
           w: "full",
           align: "center",
           gap: 8,
-          px: 10,
-          py: 6,
-          radius: 6,
+          px: 12,
+          py: 8,
+          corners: expanded ? [8, 8, 0, 0] : [8, 8, 8, 8],
           fill: "surface-1",
           hover: "surface-hover",
           cursor: "pointer",
           role: "button",
-          label: group.title,
+          focusable: true,
+          label: `${group.title}, ${I18n.T("manager.sessions", { count })}`,
+          help: group.directory || undefined,
           onPress: view.Handler(() => toggleProject(key)),
         },
         [
           ui.icon(expanded ? "chevron-down" : "chevron-right", { size: 12, color: "icon-weak" }),
-          ui.col({ key: "group-copy", grow: 1, minW: 0, gap: 1 }, [
+          ui.col({ key: "group-copy", grow: 1, shrink: true, minW: 0, gap: 2 }, [
             ui.text(group.title, { size: 13, weight: "semibold", truncate: true }),
             group.directory
-              ? ui.text(group.directory, { size: 10, color: "text-weaker", truncate: true })
+              ? ui.text(group.directory, { size: 11, color: "text-weak", truncate: true })
               : null,
           ]),
-          ui.text(I18n.T("manager.sessions", { count: group.sessions.length }), {
-            size: 11,
-            color: "text-weaker",
-            noWrap: true,
-          }),
+          ui.box({ key: "count", px: 7, py: 2, radius: 4, fill: "bg-base" }, [
+            ui.text(I18n.Number(count), { size: 11, color: "text-weak", tabular: true }),
+          ]),
         ],
       ),
       expanded
-        ? ui.col(
-            { key: `body:${key}`, w: "full", gap: 6, pl: 14 },
-            group.sessions.map((entry) => sessionCard(view, kind, entry)),
-          )
+        ? ui.col({ key: `body:${key}`, w: "full" }, [
+            ui.divider({ color: "border-base" }),
+            groupCards(view, kind, group.sessions, narrow),
+          ])
         : null,
     ])
   }
 
-  function section(view: View, kind: "favorites" | "recent"): UiNode {
+  function section(view: View, kind: Section, narrow: boolean): UiNode {
     const groups = kind === "favorites" ? favoriteGroups() : recentGroups()
+    const title = I18n.T(kind === "favorites" ? "manager.favorites" : "manager.recent")
     const children: (UiNode | null)[] = [
-      ui.text(
-        I18n.T(kind === "favorites" ? "manager.favorites" : "manager.recent"),
-        { key: `title:${kind}`, size: 12, weight: "semibold", color: "text-weak", px: 8 },
-      ),
+      ui.text(title, { key: "title", role: "heading", size: 14, weight: "semibold", pb: 2 }),
     ]
     if (kind === "favorites") {
       if (groups.length === 0) {
@@ -612,7 +642,7 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
                 ? "manager.emptyFavoriteMatches"
                 : "manager.emptyFavorites",
             ),
-            { key: "empty:favorites", size: 12, color: "text-weak", px: 8, py: 4 },
+            { key: "empty:favorites", size: 12, color: "text-weak", py: 6, wrap: true },
           ),
         )
       }
@@ -622,12 +652,12 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
           key: "error:recent",
           size: 12,
           color: "status-danger",
-          px: 8,
+          wrap: true,
         }),
       )
     } else if (loading && sessions.length === 0) {
       children.push(
-        ui.row({ key: "loading:recent", px: 8, gap: 8, align: "center" }, [
+        ui.row({ key: "loading:recent", gap: 8, align: "center" }, [
           ui.loader({ size: 14 }),
           ui.text(I18n.T("manager.loading"), { size: 12, color: "text-weak" }),
         ]),
@@ -638,45 +668,46 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
           key: "empty:recent",
           size: 12,
           color: "text-weak",
-          px: 8,
+          py: 6,
+          wrap: true,
         }),
       )
     }
-    for (const group of groups) children.push(groupNode(view, kind, group))
-    return ui.col({ key: `section:${kind}`, w: "full", gap: 8 }, children)
+    for (const group of groups) children.push(groupNode(view, kind, group, narrow))
+    return ui.col({ key: `section:${kind}`, role: "region", label: title, w: "full", gap: 8 }, children)
   }
 
-  function toolbar(view: View): UiNode {
-    return ui.row({ key: "toolbar", w: "full", gap: 8, align: "center", wrap: true }, [
-      ui.field({
-        key: "search",
-        editor,
-        placeholder: I18n.T("manager.filterPlaceholder"),
-        icon: "magnifying-glass",
-        size: "large",
-        clearable: true,
-        grow: 1,
-        minW: 180,
-      }),
+  function toolbar(view: View, narrow: boolean): UiNode {
+    const search = ui.field({
+      key: "search",
+      editor,
+      label: I18n.T("manager.filter"),
+      placeholder: I18n.T("manager.filterPlaceholder"),
+      icon: "magnifying-glass",
+      keys: ["Escape"],
+      size: "large",
+      clearable: true,
+      w: narrow ? "full" : 360,
+      minW: narrow ? 0 : 220,
+      shrink: true,
+    })
+    const actions = ui.row({ key: "toolbar-actions", minW: 0, shrink: true, gap: 8, align: "center", wrap: true }, [
       ui.button({
         key: "expand",
         text: I18n.T("manager.expandAll"),
-        variant: "ghost",
-        size: "small",
+        variant: "neutral",
         onPress: view.Handler(expandAll),
       }),
       ui.button({
         key: "collapse",
         text: I18n.T("manager.collapseAll"),
-        variant: "ghost",
-        size: "small",
+        variant: "neutral",
         onPress: view.Handler(collapseAll),
       }),
       ui.button({
         key: "refresh",
         text: I18n.T("common.refresh"),
-        variant: "ghost",
-        size: "small",
+        variant: "neutral",
         loading,
         disabled: loading,
         onPress: view.Handler(() => {
@@ -687,7 +718,6 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
         key: "clear",
         text: I18n.T("manager.clear"),
         variant: "danger",
-        size: "small",
         loading: clearBusy,
         disabled: clearBusy,
         onPress: view.Handler(() => {
@@ -695,77 +725,68 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
         }),
       }),
     ])
+    const frame: UiBoxProps = { key: "toolbar", w: "full", gap: 10, px: 16, py: 10 }
+    return narrow
+      ? ui.col(frame, [search, actions])
+      : ui.row({ ...frame, align: "center", justify: "between", wrap: true }, [search, actions])
   }
 
-  function managerDialog(view: View): UiNode {
-    const favoritesPane = section(view, "favorites")
-    const recentPane = section(view, "recent")
-    const panes = Layout.Narrow()
-      ? ui.col({ key: "narrow-panes", w: "full", grow: 1, minH: 0, scrollY: true, gap: 16 }, [
-          favoritesPane,
-          recentPane,
-        ])
-      : ui.row({ key: "wide-panes", w: "full", grow: 1, minH: 0, gap: 12 }, [
-          ui.col(
-            { key: "favorites-pane", grow: 1, minW: 0, minH: 0, scrollY: true, pr: 4 },
-            [favoritesPane],
-          ),
-          ui.divider({ key: "split", vertical: true }),
-          ui.col({ key: "recent-pane", grow: 1, minW: 0, minH: 0, scrollY: true, pl: 4 }, [
-            recentPane,
-          ]),
-        ])
+  function managerDialog(view: View, narrow: boolean, controls: DialogControls): UiNode {
+    const favoritesPane = section(view, "favorites", narrow)
+    const recentPane = section(view, "recent", narrow)
+    const panes: UiBoxProps = { key: "panes", w: "full", grow: 1, minH: 0, shrink: true, px: 16, py: 12 }
+    const scrollPane: UiBoxProps = { h: "full", minH: 0, scrollY: true, pr: 4, pb: 4 }
     return ui.col({ key: "manager-dialog", w: "full", h: "full", minH: 0 }, [
-      ui.dialogHeader({
-        key: "header",
-        title: I18n.T("manager.title"),
-        description: I18n.T("manager.description"),
-        closeLabel: I18n.T("manager.close"),
-      }),
-      ui.divider({ key: "header-divider" }),
-      ui.col({ key: "toolbar-wrap", w: "full", px: 16, py: 10 }, [toolbar(view)]),
-      ui.divider({ key: "toolbar-divider" }),
-      ui.box({ key: "panes", w: "full", grow: 1, minH: 0, px: 16, py: 10 }, [panes]),
-      ui.divider({ key: "footer-divider" }),
-      ui.row({ key: "footer", w: "full", px: 16, py: 12, justify: "end" }, [
-        ui.button({
-          key: "close",
-          text: I18n.T("manager.close"),
-          variant: "neutral",
-          onPress: view.Handler(closeManager),
+      controls.headerClose(),
+      ui.col({ key: "header", w: "full", pr: 24 }, [
+        ui.dialogHeader({
+          title: I18n.T("manager.title"),
+          description: I18n.T("manager.description"),
+          hideClose: true,
         }),
+      ]),
+      toolbar(view, narrow),
+      ui.divider({ key: "toolbar-divider" }),
+      narrow
+        ? ui.col({ ...panes, scrollY: true, gap: 16 }, [favoritesPane, recentPane])
+        : ui.row({ ...panes, gap: 12 }, [
+            ui.col({ ...scrollPane, key: "favorites-pane", w: "36%", minW: 240 }, [favoritesPane]),
+            ui.divider({ key: "split", vertical: true }),
+            ui.col({ ...scrollPane, key: "recent-pane", grow: 1, minW: 0, shrink: true }, [recentPane]),
+          ]),
+      ui.divider({ key: "footer-divider" }),
+      ui.row({ key: "footer", w: "full", px: 16, py: 10, justify: "end" }, [
+        controls.footerClose(),
       ]),
     ])
   }
 
-  ctx.AddDialog({
+  const showManager = addWideDialog(ctx, hub, {
     id: "session-manager",
-    title: I18n.T("manager.title"),
-    size: "x-large",
-    render: (view) => view.Memo("manager", version(view), () => managerDialog(view)),
-    onDismiss: () => {
-      hub.set(null)
-      resetSearch()
-      changed.Fire()
+    title: () => I18n.T("manager.title"),
+    closeLabel: () => I18n.T("manager.close"),
+    focusOnOpen: () => editor.Focus(),
+    close: closeManager,
+    render: (view, controls) => {
+      const narrow = Layout.Narrow()
+      const version = `${changed.Version()}|${favorites.Version()}|${editor.Version()}|${narrow}`
+      return view.Memo("manager", version, () => managerDialog(view, narrow, controls))
     },
   })
 
-  ctx.AddTitlebarItem({
+  function openManager(): void {
+    showManager()
+    void load()
+  }
+
+  addSidebarAction(ctx, hub, {
     id: "session-manager",
-    show: () => ({
-      label: I18n.T("manager.title"),
-      title: `opencode-desktop-manager: ${I18n.T("manager.open")}`,
-      icon: "bullet-list",
-      pressed: hub.active() === "session-manager",
-    }),
+    order: 10,
+    label: () => I18n.T("manager.title"),
+    icon: "bullet-list",
     run: () => {
-      if (Dialog.IsOpen("session-manager")) {
-        closeManager()
-      } else {
-        hub.set("session-manager")
-        Dialog.Open("session-manager")
-        void load()
-      }
+      if (hub.active() === "session-manager") closeManager()
+      else openManager()
     },
   })
 
@@ -774,11 +795,7 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     title: I18n.T("manager.open"),
     group: I18n.T("manager.commandGroup"),
     slash: { name: "sessions" },
-    run: () => {
-      hub.set("session-manager")
-      Dialog.Open("session-manager")
-      void load()
-    },
+    run: openManager,
   })
 
   ctx.AddCommand({
@@ -836,25 +853,38 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
       const server = props.server ?? currentServer(Servers)
       const pinned = isPinned(id, server)
       const busy = !!pinBusy[detailKey(server, id)]
+      const hint = I18n.T(pinned ? "manager.unfavorite" : "manager.favoriteSession")
+      const label = I18n.T(pinned ? "manager.favorited" : "manager.favorite")
       return view.Memo(
         "favorite",
-        `${id}|${server}|${props.compact ? "compact" : "full"}|${changed.Version()}|${favorites.Version()}|${busy}|${pinned}`,
+        `${id}|${server}|${props.directory ?? ""}|${props.compact}|${changed.Version()}|${favorites.Version()}|${busy}|${pinned}`,
         () =>
-          ui.button({
+          ui.row({
             key: "favorite",
-            icon: pinned ? "star-filled" : "star",
-            text: props.compact
-              ? undefined
-              : I18n.T(pinned ? "manager.favorited" : "manager.favorite"),
-            label: I18n.T(pinned ? "manager.unfavorite" : "manager.favoriteSession"),
-            help: I18n.T(pinned ? "manager.unfavorite" : "manager.favoriteSession"),
-            variant: "ghost",
-            size: "small",
+            role: "button",
+            label: pinned ? `${label}: ${hint}` : hint,
+            help: hint,
+            minH: 28,
+            align: "center",
+            gap: 6,
+            px: 8,
+            radius: 6,
+            fill: pinned ? "status-warning-bg" : "bg-base",
+            border: pinned ? "status-warning" : "border-base",
+            hover: pinned ? "status-warning-bg" : "surface-hover",
+            press: "surface-press",
+            focusable: !busy,
             disabled: busy,
+            opacity: busy ? 0.6 : 1,
             onPress: view.Handler(() => {
               void toggleSessionPin(id, server, props.directory)
             }),
-          }),
+          }, [
+            ui.icon(pinned ? "odm-star-solid" : "odm-star-outline", {
+              size: 16, color: pinned ? "status-warning" : "icon-base",
+            }),
+            props.compact ? null : ui.text(label, { size: 12, weight: "medium", noWrap: true }),
+          ]),
       )
     },
   })
