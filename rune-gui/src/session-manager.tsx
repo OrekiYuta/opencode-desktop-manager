@@ -1,5 +1,9 @@
-import { belongsToServer, findFavorite, type Favorite } from "../../src/session-manager/favorites"
-import { groupSessionsByProject, type ProjectGroup, type ProjectInfo } from "../../src/session-manager/project-groups"
+import { belongsToServer, findFavorite, type Favorite } from "./shared/favorites"
+import {
+  groupSessionsByProject,
+  type ProjectGroup,
+  type ProjectInfo,
+} from "./shared/project-groups"
 import type { DialogHub } from "./dialog-hub"
 import { addSidebarAction } from "./sidebar-action"
 import { BUILTIN_SERVER, currentServer, detailKey, updatedDescription } from "./util"
@@ -29,7 +33,6 @@ const MIN_RECENT_CARD_WIDTH = 280
 const SEARCH_FIELD = "odm-manager-search"
 
 export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
-  const ui: UiLibrary = require("@opencode/ui")
   const I18n = ctx.GetService("I18n")
   const Server = ctx.GetService("Server")
   const Servers = ctx.GetService("Servers")
@@ -130,12 +133,9 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     pinBusy[key] = true
     changed.Fire()
     try {
-      const response = await Server.RequestAsync(
-        "GET",
-        `/api/session/${Server.EncodeUri(id)}`,
-        undefined,
-        { server },
-      )
+      const response = await Server.RequestAsync("GET", `/api/session/${Server.EncodeUri(id)}`, undefined, {
+        server,
+      })
       if (!response.ok) throw new Error(response.error || `HTTP ${response.status}`)
       const info = response.json as ApiSession
       if (!isPinned(id, server)) {
@@ -284,21 +284,11 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
   }
 
   function favoriteGroups(): ProjectGroup<Entry>[] {
-    return groupSessionsByProject(
-      favoriteEntries(),
-      projects,
-      I18n.T("manager.unknownProject"),
-      query,
-    )
+    return groupSessionsByProject(favoriteEntries(), projects, I18n.T("manager.unknownProject"), query)
   }
 
   function recentGroups(): ProjectGroup<Entry>[] {
-    return groupSessionsByProject(
-      recentEntries(),
-      projects,
-      I18n.T("manager.unknownProject"),
-      query,
-    )
+    return groupSessionsByProject(recentEntries(), projects, I18n.T("manager.unknownProject"), query)
   }
 
   function isExpanded(key: string): boolean {
@@ -378,16 +368,20 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
   }
 
   async function deleteEntry(entry: Entry): Promise<void> {
-    const server = entry.serverID === BUILTIN_SERVER
-      ? I18n.T("manager.builtInServer")
-      : Servers.List().find((item) => item.key === entry.serverID)?.name ?? entry.serverID
-    const confirmed = await confirmInManager({
-      title: I18n.T("manager.deleteTitle"),
-      body: I18n.T("manager.deleteBody", { title: entry.title, server }),
-      confirmLabel: I18n.T("manager.deleteConfirm"),
-      cancelLabel: I18n.T("common.cancel"),
-      destructive: true,
-    }, `${entry.id}-delete`)
+    const server =
+      entry.serverID === BUILTIN_SERVER
+        ? I18n.T("manager.builtInServer")
+        : (Servers.List().find((item) => item.key === entry.serverID)?.name ?? entry.serverID)
+    const confirmed = await confirmInManager(
+      {
+        title: I18n.T("manager.deleteTitle"),
+        body: I18n.T("manager.deleteBody", { title: entry.title, server }),
+        confirmLabel: I18n.T("manager.deleteConfirm"),
+        cancelLabel: I18n.T("common.cancel"),
+        destructive: true,
+      },
+      `${entry.id}-delete`,
+    )
     if (!confirmed) return
     const response = await Server.RequestAsync(
       "DELETE",
@@ -419,12 +413,16 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
         if (chain.has(id)) throw new Error("Circular session ancestry")
         chain.add(id)
         if (roots.has(id)) break
-        const response = await Server.RequestAsync(
-          "GET", `/api/session/${Server.EncodeUri(id)}`, undefined, { server: BUILTIN_SERVER },
-        )
+        const response = await Server.RequestAsync("GET", `/api/session/${Server.EncodeUri(id)}`, undefined, {
+          server: BUILTIN_SERVER,
+        })
         if (response.status === 404) break
         const parent: unknown = response.json?.parentID
-        if (!response.ok || response.json?.id !== id || (parent != null && (typeof parent !== "string" || !parent))) {
+        if (
+          !response.ok ||
+          response.json?.id !== id ||
+          (parent != null && (typeof parent !== "string" || !parent))
+        ) {
           throw new Error("Could not verify favorite ancestry")
         }
         id = parent ?? undefined
@@ -458,13 +456,16 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
         Toast.Success(I18n.T("manager.clearNone"))
         return
       }
-      const confirmed = await confirmInManager({
-        title: I18n.T("manager.clearTitle"),
-        body: I18n.T("manager.clearBody", { count: targets.length }),
-        confirmLabel: I18n.T("manager.clearConfirm"),
-        cancelLabel: I18n.T("common.cancel"),
-        destructive: true,
-      }, "clear")
+      const confirmed = await confirmInManager(
+        {
+          title: I18n.T("manager.clearTitle"),
+          body: I18n.T("manager.clearBody", { count: targets.length }),
+          confirmLabel: I18n.T("manager.clearConfirm"),
+          cancelLabel: I18n.T("common.cancel"),
+          destructive: true,
+        },
+        "clear",
+      )
       if (!confirmed || currentServer(Servers) !== BUILTIN_SERVER) return
 
       // Re-read favorites after confirmation, and again if they change between batches.
@@ -494,16 +495,21 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
         while (version !== favorites.Version()) await refreshProtectedIds()
         if (currentServer(Servers) !== BUILTIN_SERVER) break
         const batch = deletions.slice(index, index + 8).filter((session) => !protectedIds.has(session.id))
-        const results = await Promise.all(batch.map(async (session) => {
-          try {
-            const response = await Server.RequestAsync(
-              "DELETE", `/api/session/${Server.EncodeUri(session.id)}`, undefined, { server: BUILTIN_SERVER },
-            )
-            return response.ok
-          } catch {
-            return false
-          }
-        }))
+        const results = await Promise.all(
+          batch.map(async (session) => {
+            try {
+              const response = await Server.RequestAsync(
+                "DELETE",
+                `/api/session/${Server.EncodeUri(session.id)}`,
+                undefined,
+                { server: BUILTIN_SERVER },
+              )
+              return response.ok
+            } catch {
+              return false
+            }
+          }),
+        )
         for (const succeeded of results) {
           if (succeeded) deleted += 1
           else failedCount += 1
@@ -539,77 +545,79 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
 
   function sessionCard(view: View, kind: Section, entry: Entry, tiled: boolean): UiNode {
     const actions: UiNode[] = [
-      ui.button({
-        key: `${entry.id}-open`,
-        text: I18n.T("manager.openSession"),
-        size: "small",
-        variant: "neutral",
-        onPress: view.Handler(() => {
+      <button
+        key={`${entry.id}-open`}
+        text={I18n.T("manager.openSession")}
+        size="small"
+        variant="neutral"
+        onPress={view.Handler(() => {
           void openEntry(entry).then((opened) => {
             if (opened) closeManager()
           })
-        }),
-      }),
+        })}
+      />,
     ]
     if (kind === "favorites") {
       actions.push(
-        ui.button({
-          key: `${entry.id}-unpin`,
-          text: I18n.T("manager.unfavorite"),
-          size: "small",
-          variant: "neutral",
-          onPress: view.Handler(() => togglePin(entry.id, entry.title, entry.serverID)),
-        }),
+        <button
+          key={`${entry.id}-unpin`}
+          text={I18n.T("manager.unfavorite")}
+          size="small"
+          variant="neutral"
+          onPress={view.Handler(() => togglePin(entry.id, entry.title, entry.serverID))}
+        />,
       )
     } else {
       actions.push(
-        ui.button({
-          key: `${entry.id}-pin`,
-          text: I18n.T("manager.favorite"),
-          size: "small",
-          variant: "neutral",
-          disabled: !!pinBusy[detailKey(entry.serverID, entry.id)],
-          onPress: view.Handler(() => {
+        <button
+          key={`${entry.id}-pin`}
+          text={I18n.T("manager.favorite")}
+          size="small"
+          variant="neutral"
+          disabled={!!pinBusy[detailKey(entry.serverID, entry.id)]}
+          onPress={view.Handler(() => {
             void toggleSessionPin(entry.id, entry.serverID, entry.directory, {
               title: entry.title,
               projectID: entry.projectID,
             })
-          }),
-        }),
-        ui.button({
-          key: `${entry.id}-delete`,
-          text: I18n.T("manager.deleteConfirm"),
-          size: "small",
-          variant: "danger",
-          onPress: view.Handler(() => {
+          })}
+        />,
+        <button
+          key={`${entry.id}-delete`}
+          text={I18n.T("manager.deleteConfirm")}
+          size="small"
+          variant="danger"
+          onPress={view.Handler(() => {
             void deleteEntry(entry)
-          }),
-        }),
+          })}
+        />,
       )
     }
-    return ui.col(
-      {
-        key: `${kind}:${entry.serverID}:${entry.id}`,
-        w: tiled ? MIN_RECENT_CARD_WIDTH : "full",
-        minW: tiled ? MIN_RECENT_CARD_WIDTH : 0,
-        grow: tiled ? 1 : undefined,
-        justify: "between",
-        gap: 8,
-        pad: 10,
-        radius: 6,
-        fill: "bg-base",
-        border: "border-base",
-      },
-      [
-        ui.col({ key: "copy", w: "full", minW: 0, gap: 3 }, [
-          ui.text(entry.title, { size: 13, weight: "semibold", wrap: true, lineHeight: 18, dir: "auto" }),
-          ui.text(entry.description, { size: 11, color: "text-weak", wrap: true }),
-        ]),
-        ui.row(
-          { key: "actions", w: "full", gap: 6, wrap: true, justify: "end", align: "center" },
-          actions,
-        ),
-      ],
+    return (
+      <col
+        key={`${kind}:${entry.serverID}:${entry.id}`}
+        w={tiled ? MIN_RECENT_CARD_WIDTH : "full"}
+        minW={tiled ? MIN_RECENT_CARD_WIDTH : 0}
+        grow={tiled ? 1 : undefined}
+        justify="between"
+        gap={8}
+        pad={10}
+        radius={6}
+        fill="bg-base"
+        border="border-base"
+      >
+        <col key="copy" w="full" minW={0} gap={3}>
+          <text size={13} weight="semibold" wrap lineHeight={18} dir="auto">
+            {entry.title}
+          </text>
+          <text size={11} color="text-weak" wrap>
+            {entry.description}
+          </text>
+        </col>
+        <row key="actions" w="full" gap={6} wrap justify="end" align="center">
+          {actions}
+        </row>
+      </col>
     )
   }
 
@@ -620,165 +628,186 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
       // Give each pair a minimum card width. A pair stacks when its pane is too small.
       for (let i = 0; i < entries.length; i += 2) {
         const pair = entries.slice(i, i + 2)
-        cards.push(ui.row({ key: `pair:${pair[0].id}`, w: "full", wrap: true, align: "stretch", gap: 8 },
-          pair.map((entry) => sessionCard(view, kind, entry, true)),
-        ))
+        cards.push(
+          <row key={`pair:${pair[0].id}`} w="full" wrap align="stretch" gap={8}>
+            {pair.map((entry) => sessionCard(view, kind, entry, true))}
+          </row>,
+        )
       }
     } else {
       for (const entry of entries) cards.push(sessionCard(view, kind, entry, false))
     }
-    return ui.col({ key: "cards", w: "full", gap: 8, pad: 10 }, cards)
+    return (
+      <col key="cards" w="full" gap={8} pad={10}>
+        {cards}
+      </col>
+    )
   }
 
   function groupNode(view: View, kind: Section, group: ProjectGroup<Entry>, narrow: boolean): UiNode {
     const key = `${kind}:${group.key}`
     const expanded = isExpanded(key)
     const count = group.sessions.length
-    return ui.col({ key: `group:${key}`, w: "full", radius: 8, border: "border-base" }, [
-      ui.row(
-        {
-          key: `head:${key}`,
-          w: "full",
-          align: "center",
-          gap: 8,
-          px: 12,
-          py: 8,
-          corners: expanded ? [8, 8, 0, 0] : [8, 8, 8, 8],
-          fill: "surface-1",
-          hover: "surface-hover",
-          cursor: "pointer",
-          role: "button",
-          focusable: true,
-          label: `${group.title}, ${I18n.T("manager.sessions", { count })}`,
-          help: group.directory || undefined,
-          onPress: view.Handler(() => toggleProject(key)),
-        },
-        [
-          ui.icon(expanded ? "chevron-down" : "chevron-right", { size: 12, color: "icon-weak" }),
-          ui.col({ key: "group-copy", grow: 1, shrink: true, minW: 0, gap: 2 }, [
-            ui.text(group.title, { size: 13, weight: "semibold", truncate: true }),
-            group.directory
-              ? ui.text(group.directory, { size: 11, color: "text-weak", truncate: true })
-              : null,
-          ]),
-          ui.box({ key: "count", px: 7, py: 2, radius: 4, fill: "bg-base" }, [
-            ui.text(I18n.Number(count), { size: 11, color: "text-weak", tabular: true }),
-          ]),
-        ],
-      ),
-      expanded
-        ? ui.col({ key: `body:${key}`, w: "full" }, [
-            ui.divider({ color: "border-base" }),
-            groupCards(view, kind, group.sessions, narrow),
-          ])
-        : null,
-    ])
+    return (
+      <col key={`group:${key}`} w="full" radius={8} border="border-base">
+        <row
+          key={`head:${key}`}
+          w="full"
+          align="center"
+          gap={8}
+          px={12}
+          py={8}
+          corners={expanded ? [8, 8, 0, 0] : [8, 8, 8, 8]}
+          fill="surface-1"
+          hover="surface-hover"
+          cursor="pointer"
+          role="button"
+          focusable
+          label={`${group.title}, ${I18n.T("manager.sessions", { count })}`}
+          help={group.directory || undefined}
+          onPress={view.Handler(() => toggleProject(key))}
+        >
+          <icon size={12} color="icon-weak">
+            {expanded ? "chevron-down" : "chevron-right"}
+          </icon>
+          <col key="group-copy" grow={1} shrink minW={0} gap={2}>
+            <text size={13} weight="semibold" truncate>
+              {group.title}
+            </text>
+            {group.directory ? (
+              <text size={11} color="text-weak" truncate>
+                {group.directory}
+              </text>
+            ) : null}
+          </col>
+          <box key="count" px={7} py={2} radius={4} fill="bg-base">
+            <text size={11} color="text-weak" tabular>
+              {I18n.Number(count)}
+            </text>
+          </box>
+        </row>
+        {expanded ? (
+          <col key={`body:${key}`} w="full">
+            <divider color="border-base" />
+            {groupCards(view, kind, group.sessions, narrow)}
+          </col>
+        ) : null}
+      </col>
+    )
   }
 
   function section(view: View, kind: Section, narrow: boolean): UiNode {
     const groups = kind === "favorites" ? favoriteGroups() : recentGroups()
     const title = I18n.T(kind === "favorites" ? "manager.favorites" : "manager.recent")
     const children: (UiNode | null)[] = [
-      ui.text(title, { key: "title", role: "heading", size: 14, weight: "semibold", pb: 2 }),
+      <text key="title" role="heading" size={14} weight="semibold" pb={2}>
+        {title}
+      </text>,
     ]
     if (kind === "favorites") {
       if (groups.length === 0) {
         children.push(
-          ui.text(
-            I18n.T(
-              favorites.Get().length > 0
-                ? "manager.emptyFavoriteMatches"
-                : "manager.emptyFavorites",
-            ),
-            { key: "empty:favorites", size: 12, color: "text-weak", py: 6, wrap: true },
-          ),
+          <text key="empty:favorites" size={12} color="text-weak" py={6} wrap>
+            {I18n.T(favorites.Get().length > 0 ? "manager.emptyFavoriteMatches" : "manager.emptyFavorites")}
+          </text>,
         )
       }
     } else if (failed) {
       children.push(
-        ui.text(I18n.T("manager.loadError"), {
-          key: "error:recent",
-          size: 12,
-          color: "status-danger",
-          wrap: true,
-        }),
+        <text key="error:recent" size={12} color="status-danger" wrap>
+          {I18n.T("manager.loadError")}
+        </text>,
       )
     } else if (loading && sessions.length === 0) {
       children.push(
-        ui.row({ key: "loading:recent", gap: 8, align: "center" }, [
-          ui.loader({ size: 14 }),
-          ui.text(I18n.T("manager.loading"), { size: 12, color: "text-weak" }),
-        ]),
+        <row key="loading:recent" gap={8} align="center">
+          <loader size={14} />
+          <text size={12} color="text-weak">
+            {I18n.T("manager.loading")}
+          </text>
+        </row>,
       )
     } else if (groups.length === 0) {
       children.push(
-        ui.text(I18n.T("manager.emptyRecent"), {
-          key: "empty:recent",
-          size: 12,
-          color: "text-weak",
-          py: 6,
-          wrap: true,
-        }),
+        <text key="empty:recent" size={12} color="text-weak" py={6} wrap>
+          {I18n.T("manager.emptyRecent")}
+        </text>,
       )
     }
     for (const group of groups) children.push(groupNode(view, kind, group, narrow))
-    return ui.col({ key: `section:${kind}`, role: "region", label: title, w: "full", gap: 8 }, children)
+    return (
+      <col key={`section:${kind}`} role="region" label={title} w="full" gap={8}>
+        {children}
+      </col>
+    )
   }
 
   function toolbar(view: View, narrow: boolean): UiNode {
     const builtIn = currentServer(Servers) === BUILTIN_SERVER
-    const search = ui.field({
-      key: SEARCH_FIELD,
-      editor,
-      label: I18n.T("manager.filter"),
-      placeholder: I18n.T("manager.filterPlaceholder"),
-      icon: "magnifying-glass",
-      keys: ["Escape"],
-      size: "large",
-      clearable: true,
-      w: narrow ? "full" : 360,
-      minW: narrow ? 0 : 220,
-      shrink: true,
-    })
-    const actions = ui.row({ key: "toolbar-actions", minW: 0, shrink: true, gap: 8, align: "center", wrap: true }, [
-      ui.button({
-        key: "expand",
-        text: I18n.T("manager.expandAll"),
-        variant: "neutral",
-        onPress: view.Handler(expandAll),
-      }),
-      ui.button({
-        key: "collapse",
-        text: I18n.T("manager.collapseAll"),
-        variant: "neutral",
-        onPress: view.Handler(collapseAll),
-      }),
-      ui.button({
-        key: "refresh",
-        text: I18n.T("common.refresh"),
-        variant: "neutral",
-        loading,
-        disabled: loading,
-        onPress: view.Handler(() => {
-          void load()
-        }),
-      }),
-      ui.button({
-        key: "clear",
-        text: I18n.T("manager.clear"),
-        variant: "danger",
-        loading: clearBusy,
-        disabled: clearBusy || !builtIn,
-        help: builtIn ? undefined : I18n.T("manager.clearLocalOnly"),
-        onPress: view.Handler(() => {
-          void clearUnpinned()
-        }),
-      }),
-    ])
+    const search = (
+      <field
+        key={SEARCH_FIELD}
+        editor={editor}
+        label={I18n.T("manager.filter")}
+        placeholder={I18n.T("manager.filterPlaceholder")}
+        icon="magnifying-glass"
+        keys={["Escape"]}
+        size="large"
+        clearable
+        w={narrow ? "full" : 360}
+        minW={narrow ? 0 : 220}
+        shrink
+      />
+    )
+    const actions = (
+      <row key="toolbar-actions" minW={0} shrink gap={8} align="center" wrap>
+        <button
+          key="expand"
+          text={I18n.T("manager.expandAll")}
+          variant="neutral"
+          onPress={view.Handler(expandAll)}
+        />
+        <button
+          key="collapse"
+          text={I18n.T("manager.collapseAll")}
+          variant="neutral"
+          onPress={view.Handler(collapseAll)}
+        />
+        <button
+          key="refresh"
+          text={I18n.T("common.refresh")}
+          variant="neutral"
+          loading={loading}
+          disabled={loading}
+          onPress={view.Handler(() => {
+            void load()
+          })}
+        />
+        <button
+          key="clear"
+          text={I18n.T("manager.clear")}
+          variant="danger"
+          loading={clearBusy}
+          disabled={clearBusy || !builtIn}
+          help={builtIn ? undefined : I18n.T("manager.clearLocalOnly")}
+          onPress={view.Handler(() => {
+            void clearUnpinned()
+          })}
+        />
+      </row>
+    )
     const frame: UiBoxProps = { key: "toolbar", w: "full", gap: 10, px: 16, py: 10 }
-    return narrow
-      ? ui.col(frame, [search, actions])
-      : ui.row({ ...frame, align: "center", justify: "between", wrap: true }, [search, actions])
+    return narrow ? (
+      <col {...frame}>
+        {search}
+        {actions}
+      </col>
+    ) : (
+      <row {...frame} align="center" justify="between" wrap>
+        {search}
+        {actions}
+      </row>
+    )
   }
 
   function managerDialog(view: View, narrow: boolean, controls: DialogControls): UiNode {
@@ -786,29 +815,40 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     const recentPane = section(view, "recent", narrow)
     const panes: UiBoxProps = { key: "panes", w: "full", grow: 1, minH: 0, shrink: true, px: 16, py: 12 }
     const scrollPane: UiBoxProps = { h: "full", minH: 0, scrollY: true, pr: 4, pb: 4 }
-    return ui.col({ key: "manager-dialog", w: "full", h: "full", minH: 0 }, [
-      controls.headerClose(),
-      ui.col({ key: "header", w: "full", pr: 24 }, [
-        ui.dialogHeader({
-          title: I18n.T("manager.title"),
-          description: I18n.T("manager.description"),
-          hideClose: true,
-        }),
-      ]),
-      toolbar(view, narrow),
-      ui.divider({ key: "toolbar-divider" }),
-      narrow
-        ? ui.col({ ...panes, scrollY: true, gap: 16 }, [favoritesPane, recentPane])
-        : ui.row({ ...panes, gap: 12 }, [
-            ui.col({ ...scrollPane, key: "favorites-pane", w: "36%", minW: 240 }, [favoritesPane]),
-            ui.divider({ key: "split", vertical: true }),
-            ui.col({ ...scrollPane, key: "recent-pane", grow: 1, minW: 0, shrink: true }, [recentPane]),
-          ]),
-      ui.divider({ key: "footer-divider" }),
-      ui.row({ key: "footer", w: "full", px: 16, py: 10, justify: "end" }, [
-        controls.footerClose(),
-      ]),
-    ])
+    return (
+      <col key="manager-dialog" w="full" h="full" minH={0}>
+        {controls.headerClose()}
+        <col key="header" w="full" pr={24}>
+          <dialogHeader
+            title={I18n.T("manager.title")}
+            description={I18n.T("manager.description")}
+            hideClose
+          />
+        </col>
+        {toolbar(view, narrow)}
+        <divider key="toolbar-divider" />
+        {narrow ? (
+          <col {...panes} scrollY gap={16}>
+            {favoritesPane}
+            {recentPane}
+          </col>
+        ) : (
+          <row {...panes} gap={12}>
+            <col {...scrollPane} key="favorites-pane" w="36%" minW={240}>
+              {favoritesPane}
+            </col>
+            <divider key="split" vertical />
+            <col {...scrollPane} key="recent-pane" grow={1} minW={0} shrink>
+              {recentPane}
+            </col>
+          </row>
+        )}
+        <divider key="footer-divider" />
+        <row key="footer" w="full" px={16} py={10} justify="end">
+          {controls.footerClose()}
+        </row>
+      </col>
+    )
   }
 
   const showManager = addWideDialog(ctx, hub, {
@@ -857,12 +897,10 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     run: () => {
       const session = Sessions.Routed()
       if (!session) return
-      void toggleSessionPin(
-        session.id,
-        session.serverId ?? currentServer(Servers),
-        session.directory,
-        { title: session.title, projectID: session.projectId },
-      )
+      void toggleSessionPin(session.id, session.serverId ?? currentServer(Servers), session.directory, {
+        title: session.title,
+        projectID: session.projectId,
+      })
     },
   })
 
@@ -875,12 +913,10 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     run: () => {
       const session = Sessions.Routed()
       if (!session) return
-      void toggleSessionPin(
-        session.id,
-        session.serverId ?? currentServer(Servers),
-        session.directory,
-        { title: session.title, projectID: session.projectId },
-      )
+      void toggleSessionPin(session.id, session.serverId ?? currentServer(Servers), session.directory, {
+        title: session.title,
+        projectID: session.projectId,
+      })
     },
   })
 
@@ -906,33 +942,38 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
       return view.Memo(
         "favorite",
         `${id}|${server}|${props.directory ?? ""}|${props.compact}|${changed.Version()}|${favorites.Version()}|${busy}|${pinned}`,
-        () =>
-          ui.row({
-            key: "favorite",
-            role: "button",
-            label: pinned ? `${label}: ${hint}` : hint,
-            help: hint,
-            minH: 28,
-            align: "center",
-            gap: 6,
-            px: 8,
-            radius: 6,
-            fill: pinned ? "status-warning-bg" : "bg-base",
-            border: pinned ? "status-warning" : "border-base",
-            hover: pinned ? "status-warning-bg" : "surface-hover",
-            press: "surface-press",
-            focusable: !busy,
-            disabled: busy,
-            opacity: busy ? 0.6 : 1,
-            onPress: view.Handler(() => {
+        () => (
+          <row
+            key="favorite"
+            role="button"
+            label={pinned ? `${label}: ${hint}` : hint}
+            help={hint}
+            minH={28}
+            align="center"
+            gap={6}
+            px={8}
+            radius={6}
+            fill={pinned ? "status-warning-bg" : "bg-base"}
+            border={pinned ? "status-warning" : "border-base"}
+            hover={pinned ? "status-warning-bg" : "surface-hover"}
+            press="surface-press"
+            focusable={!busy}
+            disabled={busy}
+            opacity={busy ? 0.6 : 1}
+            onPress={view.Handler(() => {
               void toggleSessionPin(id, server, props.directory)
-            }),
-          }, [
-            ui.icon(pinned ? "odm-star-solid" : "odm-star-outline", {
-              size: 16, color: pinned ? "status-warning" : "icon-base",
-            }),
-            props.compact ? null : ui.text(label, { size: 12, weight: "medium", noWrap: true }),
-          ]),
+            })}
+          >
+            <icon size={16} color={pinned ? "status-warning" : "icon-base"}>
+              {pinned ? "odm-star-solid" : "odm-star-outline"}
+            </icon>
+            {props.compact ? null : (
+              <text size={12} weight="medium" noWrap>
+                {label}
+              </text>
+            )}
+          </row>
+        ),
       )
     },
   })

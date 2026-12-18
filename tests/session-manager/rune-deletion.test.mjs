@@ -5,11 +5,13 @@ import { fileURLToPath } from "node:url"
 import { build } from "esbuild"
 
 const { outputFiles } = await build({
-  entryPoints: [fileURLToPath(new URL("../../rune-gui/src/session-manager.ts", import.meta.url))],
+  entryPoints: [fileURLToPath(new URL("../../rune-gui/src/session-manager.tsx", import.meta.url))],
   bundle: true,
   write: false,
   format: "cjs",
   target: "es2019",
+  jsxFactory: "__rune_jsx",
+  jsxFragment: "__rune_frag",
   external: ["@opencode/ui"],
 })
 
@@ -36,20 +38,14 @@ const pin = (id, server) => ({ id, title: id, server })
 function fixture({
   current = LOCAL, roots = [], details = {}, pins = [], confirm = () => true, onDelete = () => {},
 } = {}) {
-  const ui = new Proxy({}, {
-    get: (_, kind) => (props, children) => ({
-      kind,
-      props,
-      children: Array.isArray(children) ? children : [],
-    }),
-  })
   const module = { exports: {} }
   runInNewContext(outputFiles[0].text, {
     module,
     require: (name) => {
       assert.equal(name, "@opencode/ui")
-      return ui
+      return { hex: (value) => value }
     },
+    __rune_jsx: (kind, props, ...children) => ({ kind, props, children: children.flat(Infinity) }),
   })
 
   let active = null

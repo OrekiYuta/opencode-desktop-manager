@@ -22,7 +22,7 @@
     "@opencode/plugin": "2.2.6"
   },
   "devDependencies": {
-    "@opencode/rune-types": "npm:@opencode/plugin@2.6.3",
+    "@opencode/rune-types": "npm:@opencode/plugin@2.6.4",
     "effect": "4.1.0",
     "esbuild": "^0.28.0",
     "typescript": "^5.9.0"

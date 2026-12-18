@@ -46,7 +46,6 @@ function usedPercentage(quota: UsageQuota | null | undefined): number | undefine
 }
 
 export function setupCopilotUsage(ctx: WindowContext, hub: DialogHub): void {
-  const ui: UiLibrary = require("@opencode/ui")
   const I18n = ctx.GetService("I18n")
   const Server = ctx.GetService("Server")
   const Dialog = ctx.GetService("Dialog")
@@ -101,23 +100,37 @@ export function setupCopilotUsage(ctx: WindowContext, hub: DialogHub): void {
 
   function meter(percent: number): UiNode {
     const value = Math.max(0, Math.min(100, percent))
-    return ui.box({ key: "meter", w: "full", h: 10, radius: 5, fill: "surface-3" }, [
-      ui.box({ key: "meter-fill", h: 10, w: `${value}%`, radius: 5, fill: "accent" }),
-    ])
+    return (
+      <box key="meter" w="full" h={10} radius={5} fill="surface-3">
+        <box key="meter-fill" h={10} w={`${value}%`} radius={5} fill="accent" />
+      </box>
+    )
   }
 
   function stat(key: string, label: string, value: string): UiNode {
-    return ui.col({ key, grow: 1, w: "30%", minW: 96, gap: 4 }, [
-      ui.text(label, { size: 12, color: "text-weak", wrap: true }),
-      ui.text(value, { size: 16, weight: "semibold", tabular: true, wrap: true }),
-    ])
+    return (
+      <col key={key} grow={1} w="30%" minW={96} gap={4}>
+        <text size={12} color="text-weak" wrap>
+          {label}
+        </text>
+        <text size={16} weight="semibold" tabular wrap>
+          {value}
+        </text>
+      </col>
+    )
   }
 
   function timeRow(key: string, label: string, value: string): UiNode {
-    return ui.row({ key, w: "full", justify: "between", align: "center", wrap: true, gap: 6 }, [
-      ui.text(label, { size: 12, color: "text-weak" }),
-      ui.text(value, { size: 12, tabular: true, shrink: true, minW: 0, wrap: true }),
-    ])
+    return (
+      <row key={key} w="full" justify="between" align="center" wrap gap={6}>
+        <text size={12} color="text-weak">
+          {label}
+        </text>
+        <text size={12} tabular shrink minW={0} wrap>
+          {value}
+        </text>
+      </row>
+    )
   }
 
   function profileError(data: UsageData): string {
@@ -179,40 +192,50 @@ export function setupCopilotUsage(ctx: WindowContext, hub: DialogHub): void {
 
     const profileStatus = data && !data.login ? profileError(data) : ""
     const body: UiNode[] = [
-      ui.row({ key: "account", w: "full", gap: 12, align: "center", justify: "end", wrap: true }, [
-        data
-          ? ui.row({ key: "identity", grow: 1, shrink: true, minW: 160, gap: 12, align: "center" }, [
-              ui.box({ key: "avatar", w: 36, h: 36, center: true, radius: 9, fill: "bg-base", border: "border-base" }, [
-                ui.icon("github", { size: 18, color: "icon-base" }),
-              ]),
-              ui.col({ key: "account-copy", grow: 1, shrink: true, minW: 0, gap: 2 }, [
-                ui.text(data.login ?? I18n.T("usage.usernameUnavailable"), { size: 14, weight: "semibold", wrap: true }),
-                ui.text(data.plan ?? I18n.T("common.unavailable"), { size: 12, color: "text-weak", wrap: true }),
-                profileStatus
-                  ? ui.text(profileStatus, { size: 11, color: "text-weak", wrap: true })
-                  : null,
-              ]),
-            ])
-          : null,
-        ui.button({
-          key: "refresh",
-          text: I18n.T("common.refresh"),
-          variant: "ghost",
-          loading,
-          disabled: loading,
-          onPress: view.Handler(() => {
+      <row key="account" w="full" gap={12} align="center" justify="end" wrap>
+        {data ? (
+          <row key="identity" grow={1} shrink minW={160} gap={12} align="center">
+            <box key="avatar" w={36} h={36} center radius={9} fill="bg-base" border="border-base">
+              <icon size={18} color="icon-base">
+                {"github"}
+              </icon>
+            </box>
+            <col key="account-copy" grow={1} shrink minW={0} gap={2}>
+              <text size={14} weight="semibold" wrap>
+                {data.login ?? I18n.T("usage.usernameUnavailable")}
+              </text>
+              <text size={12} color="text-weak" wrap>
+                {data.plan ?? I18n.T("common.unavailable")}
+              </text>
+              {profileStatus ? (
+                <text size={11} color="text-weak" wrap>
+                  {profileStatus}
+                </text>
+              ) : null}
+            </col>
+          </row>
+        ) : null}
+        <button
+          key="refresh"
+          text={I18n.T("common.refresh")}
+          variant="ghost"
+          loading={loading}
+          disabled={loading}
+          onPress={view.Handler(() => {
             task.spawn(() => load(true))
-          }),
-        }),
-      ]),
+          })}
+        />
+      </row>,
     ]
 
     if (loading && !result) {
       body.push(
-        ui.row({ key: "loading", w: "full", gap: 8, align: "center" }, [
-          ui.loader({ size: 14 }),
-          ui.text(I18n.T("usage.loading"), { size: 12, color: "text-weak" }),
-        ]),
+        <row key="loading" w="full" gap={8} align="center">
+          <loader size={14} />
+          <text size={12} color="text-weak">
+            {I18n.T("usage.loading")}
+          </text>
+        </row>,
       )
     }
 
@@ -220,66 +243,78 @@ export function setupCopilotUsage(ctx: WindowContext, hub: DialogHub): void {
     const stale = result?.stale || (failed && result?.data)
     if (error || stale) {
       body.push(
-        ui.col({ key: "feedback", role: "status", gap: 4, pad: 10, radius: 6, border: "border-base", fill: "bg-base" }, [
-          error ? ui.text(error, { size: 12, color: "status-danger-strong", wrap: true }) : null,
-          stale ? ui.text(I18n.T("usage.stale"), { size: 12, color: "text-weak", wrap: true }) : null,
-        ]),
+        <col key="feedback" role="status" gap={4} pad={10} radius={6} border="border-base" fill="bg-base">
+          {error ? (
+            <text size={12} color="status-danger-strong" wrap>
+              {error}
+            </text>
+          ) : null}
+          {stale ? (
+            <text size={12} color="text-weak" wrap>
+              {I18n.T("usage.stale")}
+            </text>
+          ) : null}
+        </col>,
       )
     }
 
     if (data) {
       body.push(
-        ui.col({ key: "hero", w: "full", gap: 8 }, [
-          ui.text(I18n.T("usage.usedPercent"), { size: 12, color: "text-weak" }),
-          typeof percent === "number"
-            ? ui.text(`${I18n.Number(percent, { maxFraction: 1 })}%`, {
-                size: 32,
-                weight: "semibold",
-                lineHeight: 36,
-                tabular: true,
-              })
-            : ui.text(quotaStatus(quota), { size: 13, color: "text-weak", wrap: true }),
-          typeof percent === "number" ? meter(percent) : null,
-        ]),
-        ui.row({ key: "stats", w: "full", gap: 12, wrap: true }, [
-          stat("used", I18n.T("usage.used"), number(creditMode ? quota?.creditsUsed : null)),
-          stat("remaining", I18n.T("usage.remaining"), number(creditMode ? quota?.remaining : null)),
-          stat("total", I18n.T("usage.total"), number(creditMode ? quota?.entitlement : null)),
-        ]),
-        ui.col({ key: "times", w: "full", gap: 12 }, [
-          ui.divider(),
-          ui.col({ key: "rows", w: "full", gap: 8 }, [
-            timeRow("reset", I18n.T("usage.reset"), date(data.resetDate)),
-            timeRow("updated", I18n.T("usage.updated"), date(quota?.timestampUtc)),
-          ]),
-        ]),
-        ui.text(I18n.T("usage.note"), {
-          key: "note",
-          size: 12,
-          color: "text-weak",
-          wrap: true,
-        }),
+        <col key="hero" w="full" gap={8}>
+          <text size={12} color="text-weak">
+            {I18n.T("usage.usedPercent")}
+          </text>
+          {typeof percent === "number" ? (
+            <text size={32} weight="semibold" lineHeight={36} tabular>
+              {`${I18n.Number(percent, { maxFraction: 1 })}%`}
+            </text>
+          ) : (
+            <text size={13} color="text-weak" wrap>
+              {quotaStatus(quota)}
+            </text>
+          )}
+          {typeof percent === "number" ? meter(percent) : null}
+        </col>,
+        <row key="stats" w="full" gap={12} wrap>
+          {stat("used", I18n.T("usage.used"), number(creditMode ? quota?.creditsUsed : null))}
+          {stat("remaining", I18n.T("usage.remaining"), number(creditMode ? quota?.remaining : null))}
+          {stat("total", I18n.T("usage.total"), number(creditMode ? quota?.entitlement : null))}
+        </row>,
+        <col key="times" w="full" gap={12}>
+          <divider />
+          <col key="rows" w="full" gap={8}>
+            {timeRow("reset", I18n.T("usage.reset"), date(data.resetDate))}
+            {timeRow("updated", I18n.T("usage.updated"), date(quota?.timestampUtc))}
+          </col>
+        </col>,
+        <text key="note" size={12} color="text-weak" wrap>
+          {I18n.T("usage.note")}
+        </text>,
       )
     }
 
-    return ui.col({ key: "usage-dialog", w: "full" }, [
-      ui.dialogHeader({
-        key: "header",
-        title: I18n.T("usage.title"),
-        description: I18n.T("usage.description"),
-        closeLabel: I18n.T("common.close"),
-      }),
-      ui.col({ key: "body", w: "full", px: 16, pb: 16, gap: 16 }, body),
-      ui.divider({ key: "footer-divider" }),
-      ui.row({ key: "footer", w: "full", px: 16, py: 12, justify: "end" }, [
-        ui.button({
-          key: "close",
-          text: I18n.T("common.close"),
-          variant: "neutral",
-          onPress: view.Handler(closeUsage),
-        }),
-      ]),
-    ])
+    return (
+      <col key="usage-dialog" w="full">
+        <dialogHeader
+          key="header"
+          title={I18n.T("usage.title")}
+          description={I18n.T("usage.description")}
+          closeLabel={I18n.T("common.close")}
+        />
+        <col key="body" w="full" px={16} pb={16} gap={16}>
+          {body}
+        </col>
+        <divider key="footer-divider" />
+        <row key="footer" w="full" px={16} py={12} justify="end">
+          <button
+            key="close"
+            text={I18n.T("common.close")}
+            variant="neutral"
+            onPress={view.Handler(closeUsage)}
+          />
+        </row>
+      </col>
+    )
   }
 
   ctx.AddDialog({

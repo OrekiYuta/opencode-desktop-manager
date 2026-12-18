@@ -5,7 +5,7 @@ Instructions for agents working on this repository. Follow them for every featur
 ## Branch and release policy
 
 This branch is `feature/rune-gui`, which rewrites the GUI in the Rune Psychoscript
-`plugin.toml` format for OpenCode Desktop 2.6.x. Do not merge it into `main` as part of
+`plugin.toml` format for OpenCode Desktop 2.6.4+ (contract 1.22). Do not merge it into `main` as part of
 normal work on this branch; push to `feature/rune-gui`.
 
 - On this branch, the installed macOS plugin config uses
@@ -42,21 +42,23 @@ Use a relative or placeholder path in documentation and commits. Never commit a
 machine-specific absolute path, and never add credentials to the config or to
 `.git/config` remote URLs.
 
-Restart OpenCode after switching the plugin source so the new bundle is loaded. If the
-plugin files changed, accept the desktop trust prompt again before testing the GUI.
+After switching the plugin source, let OpenCode reload it. If the plugin files changed,
+accept the desktop trust prompt again before testing the GUI.
 
 ### 2. Implement and verify
 
 - Read the surrounding code and follow its existing structure, naming, and style.
 - Keep GUI styles scoped to plugin-contributed UI.
-- Rune GUI source lives in `rune-gui/src/` and is bundled by `rune-gui/build.mjs` to
-  `dist/gui/`. The Rune runtime uses CommonJS (`module.exports`), has no JSX, and has no
-  global `Intl`; use the provided `I18n.Number` / `I18n.Date` helpers and `ui.*` builders.
-- Reuse pure shared modules from `src/` where appropriate, but do not import SolidJS or
-  browser-only modules into the Rune GUI.
+- Rune GUI source lives in `rune-gui/src/`. `rune-gui/build.mjs` copies it to `dist/gui/`
+  so Desktop loads `src/init.tsx` and local modules directly. Use Rune TSX for views,
+  plain `.ts` for logic, and the host's `I18n.Number` / `I18n.Date` helpers for formatting.
+- Runtime imports must stay within the GUI package (besides host-provided modules like
+  `@opencode/ui`); type-only server imports are fine. Do not import SolidJS or browser APIs.
 - Titlebar items call `show()` again after any plugin signal fires. Use `view.Memo(key,
   version, fn)` for reactive dialogs/slots and include every reactive dependency in the
   version string.
+- For overlay search inputs, request focus with `Layout.Focus(key)`; do not focus an editor
+  before the overlay is mounted in Desktop 2.6.4.
 - Rebuild before previewing: `npm run compile`.
 - For visual checks, run the desktop app from the local checkout and verify the relevant
   dialog, including narrow/wide layouts when changing responsive styles.

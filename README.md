@@ -1,6 +1,6 @@
 # opencode-desktop-manager
 
-Personal enhancements for OpenCode Desktop. Built for **OpenCode V2** / Desktop 2.6.x.
+Personal enhancements for OpenCode Desktop. This Rune branch targets **OpenCode Desktop 2.6.4 or later** (GUI contract 1.22).
 
 This branch (`feature/rune-gui`) replaces the legacy SolidJS GUI with a Rune GUI plugin
 (`rune-gui/`, packaged as `dist/gui/`). The server bundle in `dist/index.js` remains
@@ -135,25 +135,24 @@ plugin API.
 # Install dependencies
 npm install
 
-# Build the Rune GUI bundle into dist/gui and the server bundle into dist/index.js
+# Copy the Rune GUI sources into dist/gui and build the server bundle into dist/index.js
 npm run compile
 
-# Watch mode for the Rune GUI bundle
+# Copy Rune GUI changes on save
 npm run dev
 ```
 
 ### Project layout
 
-- `rune-gui/` — Rune GUI plugin source (`plugin.toml`, locale JSON, icons, TypeScript modules).
-  `rune-gui/build.mjs` bundles it to CommonJS at `dist/gui/init.js` and copies
-  `plugin.toml`, `locales/`, and `icons/` into `dist/gui/`.
-- `src/` — Server modules and shared pure modules used by both the server and the Rune GUI
-  (for example `src/session-manager/favorites.ts` and `src/session-manager/project-groups.ts`).
+- `rune-gui/` — GUI source, including the manifest, Rune TSX views, pure TypeScript modules,
+  locales, and icons. `rune-gui/build.mjs` copies them into `dist/gui/` unchanged;
+  OpenCode loads `src/init.tsx` and its local modules from that package.
+- `src/` — Server modules.
 - `tests/` — Node unit tests.
 - `dist/` — Tracked build output (`dist/index.js` and `dist/gui/`).
 
-The Rune GUI runs in a restricted runtime: it uses CommonJS, has no JSX or global `Intl`,
-and renders with synchronous `ui.*` builders. See `AGENTS.md` for details.
+Rune TSX renders native OpenCode nodes and has no DOM or global `Intl`. View callbacks
+are synchronous. Use `I18n` for localized formatting and host services for async work.
 
 ### Run Tests
 
@@ -164,7 +163,7 @@ npm run typecheck
 # Unit tests
 npm test
 
-# Rebuild both bundles
+# Refresh the GUI package and server bundle
 npm run compile
 ```
 

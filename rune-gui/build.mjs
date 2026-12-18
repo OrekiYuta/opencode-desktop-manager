@@ -1,48 +1,51 @@
-import { build, context } from "esbuild"
-import { cp, mkdir, rm } from "node:fs/promises"
-import { dirname, resolve } from "node:path"
+import { mkdir, readdir, copyFile, rm } from "node:fs/promises"
+import { watch } from "node:fs"
+import { dirname, join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
-const outdir = resolve(root, "dist/gui")
-const watch = process.argv.includes("--watch")
+const source = fileURLToPath(new URL("./", import.meta.url))
+const output = fileURLToPath(new URL("../dist/gui/", import.meta.url))
+const roots = ["src", "locales", "icons", "plugin.toml"]
 
-async function copyStatic() {
-  await mkdir(resolve(outdir, "locales"), { recursive: true })
-  await cp(resolve(root, "rune-gui/plugin.toml"), resolve(outdir, "plugin.toml"))
-  await cp(resolve(root, "rune-gui/locales"), resolve(outdir, "locales"), { recursive: true })
-  await cp(resolve(root, "rune-gui/icons"), resolve(outdir, "icons"), { recursive: true })
+async function collect(path, files) {
+  const entries = await readdir(join(source, path), { withFileTypes: true })
+  for (const entry of entries) {
+    const relative = join(path, entry.name)
+    if (entry.isDirectory()) await collect(relative, files)
+    else if (entry.isFile()) files.add(relative)
+  }
 }
 
-const copyPlugin = {
-  name: "copy-static",
-  setup(build) {
-    build.onEnd(async (result) => {
-      if (result.errors.length === 0) await copyStatic()
-    })
-  },
+async function copyGui() {
+  const files = new Set(["plugin.toml"])
+  for (const path of ["src", "locales", "icons"]) await collect(path, files)
+  // Copy source as-is. The GUI host resolves modules inside this directory and lowers JSX.
+  const outputFiles = await readdir(output, { recursive: true, withFileTypes: true }).catch((error) => {
+    if (error.code === "ENOENT") return []
+    throw error
+  })
+  for (const entry of outputFiles) {
+    if (entry.isDirectory()) continue
+    const path = join(entry.parentPath, entry.name)
+    if (!files.has(relative(output, path))) await rm(path)
+  }
+  for (const file of files) {
+    const path = join(output, file)
+    await mkdir(dirname(path), { recursive: true })
+    await copyFile(join(source, file), path)
+  }
 }
 
-const options = {
-  entryPoints: [resolve(root, "rune-gui/src/init.ts")],
-  bundle: true,
-  format: "cjs",
-  platform: "neutral",
-  target: "es2019",
-  outfile: resolve(outdir, "init.js"),
-  external: ["@opencode/plugin", "@opencode/ui", "@rune/signal"],
-  legalComments: "none",
-  logLevel: "info",
-  logOverride: { "commonjs-variable-in-esm": "silent" },
-  plugins: [copyPlugin],
-}
-
-await rm(outdir, { recursive: true, force: true })
-
-if (watch) {
-  const ctx = await context(options)
-  await ctx.watch()
+await copyGui()
+if (process.argv.includes("--watch")) {
+  let timer
+  let pending = Promise.resolve()
+  watch(source, { recursive: true }, (_, path) => {
+    if (path && !roots.includes(path.split(/[\\/]/)[0])) return
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      pending = pending.then(copyGui).catch((error) => console.error(error))
+    }, 100)
+  })
   console.log("watching rune-gui")
-} else {
-  await build(options)
 }
