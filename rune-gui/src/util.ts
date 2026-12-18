@@ -1,5 +1,7 @@
+export const BUILTIN_SERVER = "local"
+
 export function currentServer(Servers: ServersService): string {
-  return Servers.Current() ?? "local"
+  return Servers.Current() ?? BUILTIN_SERVER
 }
 
 /** RPC responses wrap the method's result in `output`. */

@@ -1,8 +1,8 @@
-import { findFavorite, type Favorite } from "../../src/session-manager/favorites"
+import { belongsToServer, findFavorite, type Favorite } from "../../src/session-manager/favorites"
 import { groupSessionsByProject, type ProjectGroup, type ProjectInfo } from "../../src/session-manager/project-groups"
 import type { DialogHub } from "./dialog-hub"
 import { addSidebarAction } from "./sidebar-action"
-import { currentServer, detailKey, updatedDescription } from "./util"
+import { BUILTIN_SERVER, currentServer, detailKey, updatedDescription } from "./util"
 import { addWideDialog, type DialogControls } from "./wide-dialog"
 
 interface ApiSession {
@@ -26,6 +26,7 @@ type Section = "favorites" | "recent"
 
 const PAGE_SIZE = 100
 const MIN_RECENT_CARD_WIDTH = 280
+const SEARCH_FIELD = "odm-manager-search"
 
 export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
   const ui: UiLibrary = require("@opencode/ui")
@@ -44,6 +45,7 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
   const editor = ctx.CreateEditor("")
 
   let sessions: ApiSession[] = []
+  let sessionsServer: string | undefined
   let projects: Record<string, ProjectInfo[]> = {}
   let details: Record<string, ApiSession> = {}
   let loading = false
@@ -65,16 +67,22 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     if (key === "Escape") closeManager()
   })
 
+  function refreshAfterServerChange(): void {
+    if (hub.active() === "session-manager" && currentServer(Servers) !== sessionsServer) void load()
+  }
+  Servers.Changed.Connect(refreshAfterServerChange)
+  Sessions.RoutedChanged.Connect(refreshAfterServerChange)
+
   function clearObject(target: Record<string, boolean>): void {
     for (const key of Object.keys(target)) delete target[key]
   }
 
   function favoriteServer(favorite: Favorite): string {
-    return favorite.server ?? "local"
+    return favorite.server ?? BUILTIN_SERVER
   }
 
   function isPinned(id: string, server: string): boolean {
-    return findFavorite(favorites.Get(), id, server, server === "local") >= 0
+    return findFavorite(favorites.Get(), id, server, server === BUILTIN_SERVER) >= 0
   }
 
   function isPinnedCurrent(): boolean {
@@ -89,7 +97,7 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     metadata?: { projectID?: string; directory?: string },
   ): void {
     const list = favorites.Get().slice()
-    const index = findFavorite(list, id, server, server === "local")
+    const index = findFavorite(list, id, server, server === BUILTIN_SERVER)
     if (index >= 0) {
       list.splice(index, 1)
       favorites.Set(list)
@@ -98,7 +106,7 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
       return
     }
     const favorite: Favorite = { id, title: title || I18n.T("common.untitled") }
-    if (server !== "local") favorite.server = server
+    if (server !== BUILTIN_SERVER) favorite.server = server
     if (metadata?.projectID) favorite.projectID = metadata.projectID
     if (metadata?.directory) favorite.directory = metadata.directory
     list.unshift(favorite)
@@ -176,9 +184,8 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     return collected
   }
 
-  async function loadProjects(token: number): Promise<void> {
-    const keys = new Set<string>()
-    keys.add(currentServer(Servers))
+  async function loadProjects(token: number, server: string): Promise<void> {
+    const keys = new Set([server])
     for (const favorite of favorites.Get()) keys.add(favoriteServer(favorite))
     const next: Record<string, ProjectInfo[]> = {}
     for (const key of keys) {
@@ -190,8 +197,7 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     projects = next
   }
 
-  async function loadFavoriteDetails(token: number): Promise<void> {
-    const server = currentServer(Servers)
+  async function loadFavoriteDetails(token: number, server: string): Promise<void> {
     const pending = favorites.Get().filter((favorite) => {
       const key = favoriteServer(favorite)
       return key !== server || !sessions.some((session) => session.id === favorite.id)
@@ -219,6 +225,8 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
   async function load(): Promise<void> {
     const token = ++generation
     const server = currentServer(Servers)
+    if (sessionsServer !== server) sessions = []
+    sessionsServer = server
     loading = true
     failed = false
     details = {}
@@ -227,8 +235,8 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
       const all = await listAllSessions(server, token)
       if (token !== generation) return
       sessions = all
-      await loadProjects(token)
-      await loadFavoriteDetails(token)
+      await loadProjects(token, server)
+      await loadFavoriteDetails(token, server)
     } catch {
       if (token === generation) failed = true
     } finally {
@@ -243,7 +251,7 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     const server = currentServer(Servers)
     return favorites.Get().map((favorite) => {
       const key = favoriteServer(favorite)
-      const live = key === server ? sessions.find((session) => session.id === favorite.id) : undefined
+      const live = key === sessionsServer ? sessions.find((session) => session.id === favorite.id) : undefined
       const info = live ?? details[detailKey(key, favorite.id)]
       return {
         id: favorite.id,
@@ -262,6 +270,7 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
 
   function recentEntries(): Entry[] {
     const server = currentServer(Servers)
+    if (server !== sessionsServer) return []
     return sessions
       .filter((session) => !isPinned(session.id, server))
       .map((session) => ({
@@ -369,9 +378,12 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
   }
 
   async function deleteEntry(entry: Entry): Promise<void> {
+    const server = entry.serverID === BUILTIN_SERVER
+      ? I18n.T("manager.builtInServer")
+      : Servers.List().find((item) => item.key === entry.serverID)?.name ?? entry.serverID
     const confirmed = await confirmInManager({
       title: I18n.T("manager.deleteTitle"),
-      body: I18n.T("manager.deleteBody", { title: entry.title }),
+      body: I18n.T("manager.deleteBody", { title: entry.title, server }),
       confirmLabel: I18n.T("manager.deleteConfirm"),
       cancelLabel: I18n.T("common.cancel"),
       destructive: true,
@@ -391,28 +403,56 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     void load()
   }
 
+  function canClearUnpinned(): boolean {
+    changed.Version()
+    return !clearBusy && currentServer(Servers) === BUILTIN_SERVER
+  }
+
+  /** Deleting a root also deletes its descendants. Protect roots of favorited child sessions. */
+  async function localFavoriteRoots(roots: ReadonlySet<string>): Promise<Set<string>> {
+    const protectedIds = new Set<string>()
+    for (const favorite of favorites.Get()) {
+      if (!belongsToServer(favorite, BUILTIN_SERVER, true)) continue
+      let id: string | undefined = favorite.id
+      const chain = new Set<string>()
+      while (id !== undefined && !protectedIds.has(id)) {
+        if (chain.has(id)) throw new Error("Circular session ancestry")
+        chain.add(id)
+        if (roots.has(id)) break
+        const response = await Server.RequestAsync(
+          "GET", `/api/session/${Server.EncodeUri(id)}`, undefined, { server: BUILTIN_SERVER },
+        )
+        if (response.status === 404) break
+        const parent: unknown = response.json?.parentID
+        if (!response.ok || response.json?.id !== id || (parent != null && (typeof parent !== "string" || !parent))) {
+          throw new Error("Could not verify favorite ancestry")
+        }
+        id = parent ?? undefined
+      }
+      for (const ancestor of chain) protectedIds.add(ancestor)
+    }
+    return protectedIds
+  }
+
   async function clearUnpinned(): Promise<void> {
-    if (clearBusy) return
+    if (!canClearUnpinned()) return
     clearBusy = true
     changed.Fire()
     let scanning: ReturnType<typeof Toast.Show> | undefined
     let deleting: ReturnType<typeof Toast.Show> | undefined
     try {
-      const server = currentServer(Servers)
       scanning = Toast.Show({
         title: I18n.T("manager.clearScanning"),
         variant: "loading",
         persistent: true,
       })
-      const all = await listAllSessions(server)
+      const all = await listAllSessions(BUILTIN_SERVER)
+      const rootIDs = new Set(all.map((session) => session.id))
+      const keep = await localFavoriteRoots(rootIDs)
       scanning.Dismiss()
       scanning = undefined
-      const keep = new Set(
-        favorites
-          .Get()
-          .filter((favorite) => favoriteServer(favorite) === server)
-          .map((favorite) => favorite.id),
-      )
+      if (currentServer(Servers) !== BUILTIN_SERVER) return
+
       const targets = all.filter((session) => !keep.has(session.id))
       if (targets.length === 0) {
         Toast.Success(I18n.T("manager.clearNone"))
@@ -425,14 +465,20 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
         cancelLabel: I18n.T("common.cancel"),
         destructive: true,
       }, "clear")
-      if (!confirmed) return
-      const latest = new Set(
-        favorites
-          .Get()
-          .filter((favorite) => favoriteServer(favorite) === server)
-          .map((favorite) => favorite.id),
-      )
-      const deletions = targets.filter((session) => !latest.has(session.id))
+      if (!confirmed || currentServer(Servers) !== BUILTIN_SERVER) return
+
+      // Re-read favorites after confirmation, and again if they change between batches.
+      let version: number | undefined
+      let protectedIds = new Set<string>()
+      async function refreshProtectedIds(): Promise<void> {
+        while (version !== favorites.Version()) {
+          version = favorites.Version()
+          protectedIds = await localFavoriteRoots(rootIDs)
+        }
+      }
+      await refreshProtectedIds()
+      if (currentServer(Servers) !== BUILTIN_SERVER) return
+      const deletions = targets.filter((session) => !protectedIds.has(session.id))
       if (deletions.length === 0) {
         Toast.Success(I18n.T("manager.clearNone"))
         return
@@ -445,19 +491,21 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
       let deleted = 0
       let failedCount = 0
       for (let index = 0; index < deletions.length; index += 8) {
-        const batch = deletions.slice(index, index + 8)
-        const results = await Promise.all(
-          batch.map((session) =>
-            Server.RequestAsync(
-              "DELETE",
-              `/api/session/${Server.EncodeUri(session.id)}`,
-              undefined,
-              { server },
-            ),
-          ),
-        )
-        for (const result of results) {
-          if (result.ok) deleted += 1
+        while (version !== favorites.Version()) await refreshProtectedIds()
+        if (currentServer(Servers) !== BUILTIN_SERVER) break
+        const batch = deletions.slice(index, index + 8).filter((session) => !protectedIds.has(session.id))
+        const results = await Promise.all(batch.map(async (session) => {
+          try {
+            const response = await Server.RequestAsync(
+              "DELETE", `/api/session/${Server.EncodeUri(session.id)}`, undefined, { server: BUILTIN_SERVER },
+            )
+            return response.ok
+          } catch {
+            return false
+          }
+        }))
+        for (const succeeded of results) {
+          if (succeeded) deleted += 1
           else failedCount += 1
         }
       }
@@ -484,7 +532,7 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
   async function confirmInManager(spec: DialogConfirmSpec, returnTo: string): Promise<boolean> {
     const confirmed = await Dialog.ConfirmAsync(spec)
     if (hub.active() === "session-manager") {
-      Layout.Focus(confirmed ? "search" : returnTo)
+      Layout.Focus(confirmed ? SEARCH_FIELD : returnTo)
     }
     return confirmed
   }
@@ -678,8 +726,9 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
   }
 
   function toolbar(view: View, narrow: boolean): UiNode {
+    const builtIn = currentServer(Servers) === BUILTIN_SERVER
     const search = ui.field({
-      key: "search",
+      key: SEARCH_FIELD,
       editor,
       label: I18n.T("manager.filter"),
       placeholder: I18n.T("manager.filterPlaceholder"),
@@ -719,7 +768,8 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
         text: I18n.T("manager.clear"),
         variant: "danger",
         loading: clearBusy,
-        disabled: clearBusy,
+        disabled: clearBusy || !builtIn,
+        help: builtIn ? undefined : I18n.T("manager.clearLocalOnly"),
         onPress: view.Handler(() => {
           void clearUnpinned()
         }),
@@ -765,11 +815,11 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     id: "session-manager",
     title: () => I18n.T("manager.title"),
     closeLabel: () => I18n.T("manager.close"),
-    focusOnOpen: () => editor.Focus(),
+    initialFocus: SEARCH_FIELD,
     close: closeManager,
     render: (view, controls) => {
       const narrow = Layout.Narrow()
-      const version = `${changed.Version()}|${favorites.Version()}|${editor.Version()}|${narrow}`
+      const version = `${changed.Version()}|${favorites.Version()}|${editor.Version()}|${narrow}|${currentServer(Servers)}`
       return view.Memo("manager", version, () => managerDialog(view, narrow, controls))
     },
   })
@@ -838,10 +888,8 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     id: "clear-unpinned",
     title: I18n.T("manager.clear"),
     group: I18n.T("manager.commandGroup"),
-    enabled: () => !clearBusy,
-    run: () => {
-      void clearUnpinned()
-    },
+    enabled: canClearUnpinned,
+    run: clearUnpinned,
   })
 
   ctx.AddSlot({

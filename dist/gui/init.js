@@ -65,9 +65,10 @@ function addSidebarAction(ctx, hub, action) {
 }
 
 // rune-gui/src/util.ts
+var BUILTIN_SERVER = "local";
 function currentServer(Servers) {
   var _a;
-  return (_a = Servers.Current()) != null ? _a : "local";
+  return (_a = Servers.Current()) != null ? _a : BUILTIN_SERVER;
 }
 function unwrapResponse(response) {
   const json = response.json;
@@ -462,16 +463,17 @@ function addWideDialog(ctx, hub, spec) {
     }
   });
   return () => {
+    var _a;
     if (Dialog.IsOpen("copilot-usage")) Dialog.Close();
     hub.set(spec.id);
-    if (spec.focusOnOpen) spec.focusOnOpen();
-    else Layout.Focus(first);
+    Layout.Focus((_a = spec.initialFocus) != null ? _a : first);
   };
 }
 
 // rune-gui/src/session-manager.ts
 var PAGE_SIZE = 100;
 var MIN_RECENT_CARD_WIDTH = 280;
+var SEARCH_FIELD = "odm-manager-search";
 function setupSessionManager(ctx, hub) {
   const ui = require("@opencode/ui");
   const I18n = ctx.GetService("I18n");
@@ -487,6 +489,7 @@ function setupSessionManager(ctx, hub) {
   const changed = ctx.CreateSignal();
   const editor = ctx.CreateEditor("");
   let sessions = [];
+  let sessionsServer;
   let projects = {};
   let details = {};
   let loading = false;
@@ -506,15 +509,20 @@ function setupSessionManager(ctx, hub) {
   editor.KeyPressed.Connect((key) => {
     if (key === "Escape") closeManager();
   });
+  function refreshAfterServerChange() {
+    if (hub.active() === "session-manager" && currentServer(Servers) !== sessionsServer) void load();
+  }
+  Servers.Changed.Connect(refreshAfterServerChange);
+  Sessions.RoutedChanged.Connect(refreshAfterServerChange);
   function clearObject(target) {
     for (const key of Object.keys(target)) delete target[key];
   }
   function favoriteServer(favorite) {
     var _a;
-    return (_a = favorite.server) != null ? _a : "local";
+    return (_a = favorite.server) != null ? _a : BUILTIN_SERVER;
   }
   function isPinned(id, server) {
-    return findFavorite(favorites.Get(), id, server, server === "local") >= 0;
+    return findFavorite(favorites.Get(), id, server, server === BUILTIN_SERVER) >= 0;
   }
   function isPinnedCurrent() {
     var _a;
@@ -523,7 +531,7 @@ function setupSessionManager(ctx, hub) {
   }
   function togglePin(id, title, server, metadata) {
     const list = favorites.Get().slice();
-    const index = findFavorite(list, id, server, server === "local");
+    const index = findFavorite(list, id, server, server === BUILTIN_SERVER);
     if (index >= 0) {
       list.splice(index, 1);
       favorites.Set(list);
@@ -532,7 +540,7 @@ function setupSessionManager(ctx, hub) {
       return;
     }
     const favorite = { id, title: title || I18n.T("common.untitled") };
-    if (server !== "local") favorite.server = server;
+    if (server !== BUILTIN_SERVER) favorite.server = server;
     if (metadata == null ? void 0 : metadata.projectID) favorite.projectID = metadata.projectID;
     if (metadata == null ? void 0 : metadata.directory) favorite.directory = metadata.directory;
     list.unshift(favorite);
@@ -603,9 +611,8 @@ function setupSessionManager(ctx, hub) {
     }
     return collected;
   }
-  async function loadProjects(token) {
-    const keys = /* @__PURE__ */ new Set();
-    keys.add(currentServer(Servers));
+  async function loadProjects(token, server) {
+    const keys = /* @__PURE__ */ new Set([server]);
     for (const favorite of favorites.Get()) keys.add(favoriteServer(favorite));
     const next = {};
     for (const key of keys) {
@@ -616,8 +623,7 @@ function setupSessionManager(ctx, hub) {
     }
     projects = next;
   }
-  async function loadFavoriteDetails(token) {
-    const server = currentServer(Servers);
+  async function loadFavoriteDetails(token, server) {
     const pending = favorites.Get().filter((favorite) => {
       const key = favoriteServer(favorite);
       return key !== server || !sessions.some((session) => session.id === favorite.id);
@@ -644,6 +650,8 @@ function setupSessionManager(ctx, hub) {
   async function load() {
     const token = ++generation;
     const server = currentServer(Servers);
+    if (sessionsServer !== server) sessions = [];
+    sessionsServer = server;
     loading = true;
     failed = false;
     details = {};
@@ -652,8 +660,8 @@ function setupSessionManager(ctx, hub) {
       const all = await listAllSessions(server, token);
       if (token !== generation) return;
       sessions = all;
-      await loadProjects(token);
-      await loadFavoriteDetails(token);
+      await loadProjects(token, server);
+      await loadFavoriteDetails(token, server);
     } catch {
       if (token === generation) failed = true;
     } finally {
@@ -668,7 +676,7 @@ function setupSessionManager(ctx, hub) {
     return favorites.Get().map((favorite) => {
       var _a, _b, _c, _d;
       const key = favoriteServer(favorite);
-      const live = key === server ? sessions.find((session) => session.id === favorite.id) : void 0;
+      const live = key === sessionsServer ? sessions.find((session) => session.id === favorite.id) : void 0;
       const info = live != null ? live : details[detailKey(key, favorite.id)];
       return {
         id: favorite.id,
@@ -682,6 +690,7 @@ function setupSessionManager(ctx, hub) {
   }
   function recentEntries() {
     const server = currentServer(Servers);
+    if (server !== sessionsServer) return [];
     return sessions.filter((session) => !isPinned(session.id, server)).map((session) => {
       var _a, _b;
       return {
@@ -779,9 +788,11 @@ function setupSessionManager(ctx, hub) {
     return true;
   }
   async function deleteEntry(entry) {
+    var _a, _b;
+    const server = entry.serverID === BUILTIN_SERVER ? I18n.T("manager.builtInServer") : (_b = (_a = Servers.List().find((item) => item.key === entry.serverID)) == null ? void 0 : _a.name) != null ? _b : entry.serverID;
     const confirmed = await confirmInManager({
       title: I18n.T("manager.deleteTitle"),
-      body: I18n.T("manager.deleteBody", { title: entry.title }),
+      body: I18n.T("manager.deleteBody", { title: entry.title, server }),
       confirmLabel: I18n.T("manager.deleteConfirm"),
       cancelLabel: I18n.T("common.cancel"),
       destructive: true
@@ -800,25 +811,56 @@ function setupSessionManager(ctx, hub) {
     Toast.Success(I18n.T("manager.clearComplete", { count: 1 }));
     void load();
   }
+  function canClearUnpinned() {
+    changed.Version();
+    return !clearBusy && currentServer(Servers) === BUILTIN_SERVER;
+  }
+  async function localFavoriteRoots(roots) {
+    var _a, _b;
+    const protectedIds = /* @__PURE__ */ new Set();
+    for (const favorite of favorites.Get()) {
+      if (!belongsToServer(favorite, BUILTIN_SERVER, true)) continue;
+      let id = favorite.id;
+      const chain = /* @__PURE__ */ new Set();
+      while (id !== void 0 && !protectedIds.has(id)) {
+        if (chain.has(id)) throw new Error("Circular session ancestry");
+        chain.add(id);
+        if (roots.has(id)) break;
+        const response = await Server.RequestAsync(
+          "GET",
+          `/api/session/${Server.EncodeUri(id)}`,
+          void 0,
+          { server: BUILTIN_SERVER }
+        );
+        if (response.status === 404) break;
+        const parent = (_a = response.json) == null ? void 0 : _a.parentID;
+        if (!response.ok || ((_b = response.json) == null ? void 0 : _b.id) !== id || parent != null && (typeof parent !== "string" || !parent)) {
+          throw new Error("Could not verify favorite ancestry");
+        }
+        id = parent != null ? parent : void 0;
+      }
+      for (const ancestor of chain) protectedIds.add(ancestor);
+    }
+    return protectedIds;
+  }
   async function clearUnpinned() {
-    if (clearBusy) return;
+    if (!canClearUnpinned()) return;
     clearBusy = true;
     changed.Fire();
     let scanning;
     let deleting;
     try {
-      const server = currentServer(Servers);
       scanning = Toast.Show({
         title: I18n.T("manager.clearScanning"),
         variant: "loading",
         persistent: true
       });
-      const all = await listAllSessions(server);
+      const all = await listAllSessions(BUILTIN_SERVER);
+      const rootIDs = new Set(all.map((session) => session.id));
+      const keep = await localFavoriteRoots(rootIDs);
       scanning.Dismiss();
       scanning = void 0;
-      const keep = new Set(
-        favorites.Get().filter((favorite) => favoriteServer(favorite) === server).map((favorite) => favorite.id)
-      );
+      if (currentServer(Servers) !== BUILTIN_SERVER) return;
       const targets = all.filter((session) => !keep.has(session.id));
       if (targets.length === 0) {
         Toast.Success(I18n.T("manager.clearNone"));
@@ -831,11 +873,18 @@ function setupSessionManager(ctx, hub) {
         cancelLabel: I18n.T("common.cancel"),
         destructive: true
       }, "clear");
-      if (!confirmed) return;
-      const latest = new Set(
-        favorites.Get().filter((favorite) => favoriteServer(favorite) === server).map((favorite) => favorite.id)
-      );
-      const deletions = targets.filter((session) => !latest.has(session.id));
+      if (!confirmed || currentServer(Servers) !== BUILTIN_SERVER) return;
+      let version;
+      let protectedIds = /* @__PURE__ */ new Set();
+      async function refreshProtectedIds() {
+        while (version !== favorites.Version()) {
+          version = favorites.Version();
+          protectedIds = await localFavoriteRoots(rootIDs);
+        }
+      }
+      await refreshProtectedIds();
+      if (currentServer(Servers) !== BUILTIN_SERVER) return;
+      const deletions = targets.filter((session) => !protectedIds.has(session.id));
       if (deletions.length === 0) {
         Toast.Success(I18n.T("manager.clearNone"));
         return;
@@ -848,19 +897,24 @@ function setupSessionManager(ctx, hub) {
       let deleted = 0;
       let failedCount = 0;
       for (let index = 0; index < deletions.length; index += 8) {
-        const batch = deletions.slice(index, index + 8);
-        const results = await Promise.all(
-          batch.map(
-            (session) => Server.RequestAsync(
+        while (version !== favorites.Version()) await refreshProtectedIds();
+        if (currentServer(Servers) !== BUILTIN_SERVER) break;
+        const batch = deletions.slice(index, index + 8).filter((session) => !protectedIds.has(session.id));
+        const results = await Promise.all(batch.map(async (session) => {
+          try {
+            const response = await Server.RequestAsync(
               "DELETE",
               `/api/session/${Server.EncodeUri(session.id)}`,
               void 0,
-              { server }
-            )
-          )
-        );
-        for (const result of results) {
-          if (result.ok) deleted += 1;
+              { server: BUILTIN_SERVER }
+            );
+            return response.ok;
+          } catch {
+            return false;
+          }
+        }));
+        for (const succeeded of results) {
+          if (succeeded) deleted += 1;
           else failedCount += 1;
         }
       }
@@ -883,7 +937,7 @@ function setupSessionManager(ctx, hub) {
   async function confirmInManager(spec, returnTo) {
     const confirmed = await Dialog.ConfirmAsync(spec);
     if (hub.active() === "session-manager") {
-      Layout.Focus(confirmed ? "search" : returnTo);
+      Layout.Focus(confirmed ? SEARCH_FIELD : returnTo);
     }
     return confirmed;
   }
@@ -1066,8 +1120,9 @@ function setupSessionManager(ctx, hub) {
     return ui.col({ key: `section:${kind}`, role: "region", label: title, w: "full", gap: 8 }, children);
   }
   function toolbar(view, narrow) {
+    const builtIn = currentServer(Servers) === BUILTIN_SERVER;
     const search = ui.field({
-      key: "search",
+      key: SEARCH_FIELD,
       editor,
       label: I18n.T("manager.filter"),
       placeholder: I18n.T("manager.filterPlaceholder"),
@@ -1107,7 +1162,8 @@ function setupSessionManager(ctx, hub) {
         text: I18n.T("manager.clear"),
         variant: "danger",
         loading: clearBusy,
-        disabled: clearBusy,
+        disabled: clearBusy || !builtIn,
+        help: builtIn ? void 0 : I18n.T("manager.clearLocalOnly"),
         onPress: view.Handler(() => {
           void clearUnpinned();
         })
@@ -1147,11 +1203,11 @@ function setupSessionManager(ctx, hub) {
     id: "session-manager",
     title: () => I18n.T("manager.title"),
     closeLabel: () => I18n.T("manager.close"),
-    focusOnOpen: () => editor.Focus(),
+    initialFocus: SEARCH_FIELD,
     close: closeManager,
     render: (view, controls) => {
       const narrow = Layout.Narrow();
-      const version = `${changed.Version()}|${favorites.Version()}|${editor.Version()}|${narrow}`;
+      const version = `${changed.Version()}|${favorites.Version()}|${editor.Version()}|${narrow}|${currentServer(Servers)}`;
       return view.Memo("manager", version, () => managerDialog(view, narrow, controls));
     }
   });
@@ -1216,10 +1272,8 @@ function setupSessionManager(ctx, hub) {
     id: "clear-unpinned",
     title: I18n.T("manager.clear"),
     group: I18n.T("manager.commandGroup"),
-    enabled: () => !clearBusy,
-    run: () => {
-      void clearUnpinned();
-    }
+    enabled: canClearUnpinned,
+    run: clearUnpinned
   });
   ctx.AddSlot({
     id: "favorite",

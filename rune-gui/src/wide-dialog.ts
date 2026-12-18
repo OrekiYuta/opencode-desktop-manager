@@ -10,7 +10,7 @@ interface WideDialog {
   id: string
   title: () => string
   closeLabel: () => string
-  focusOnOpen?: () => void
+  initialFocus?: string
   close: () => void
   render: (view: View, controls: DialogControls) => UiNode | null
 }
@@ -81,7 +81,7 @@ export function addWideDialog(ctx: WindowContext, hub: DialogHub, spec: WideDial
   return () => {
     if (Dialog.IsOpen("copilot-usage")) Dialog.Close()
     hub.set(spec.id)
-    if (spec.focusOnOpen) spec.focusOnOpen()
-    else Layout.Focus(first)
+    // Request focus by node key. Focusing an unattached editor can prevent the overlay from mounting.
+    Layout.Focus(spec.initialFocus ?? first)
   }
 }

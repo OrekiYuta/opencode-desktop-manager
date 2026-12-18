@@ -15,7 +15,7 @@ available for existing server modules.
   expand/collapse controls, per-session actions, and a confirmation flow for deleting
   unfavorited sessions.
 - **Session Favorites** — Pin sessions from the session header, the Session Manager, or the
-  command palette. Favorites are stored per server and older bookmark data is migrated.
+  command palette. Favorites are stored per server.
 - **GitHub Copilot Usage** — Check plan, credits, and reset times from the sidebar.
 - **WorkBuddy Usage & Check-in** — Track multiple WorkBuddy accounts, balances, credit
   packages, and daily rewards, and check in from the dialog.
@@ -86,13 +86,14 @@ project, directory, session title, or session ID.
 - Use **Open** to switch to a session.
 - Use **Favorite** / **Unfavorite** on a card, or the star button in the session header, to
   add or remove a favorite. The header star is outlined when unsaved and solid gold when saved.
-- Use **Delete** on a session card to delete that session after confirmation.
+- Use **Delete** on a recent session card to delete that session and its children after
+  confirming the target server.
 - Use **Clear unfavorited** to permanently delete unfavorited, non-archived root sessions
-  and their child sessions from the built-in service after confirmation. Favorite sessions
-  are kept.
+  and their child sessions from the built-in service after confirmation. Session trees that
+  contain a favorite are kept. This action is disabled while viewing a remote server.
 
-Favorites are stored per server. Pinned sessions from older versions remain favorites on the
-built-in server.
+Favorites are stored per server. Rune keeps its own favorites across plugin updates. The
+legacy Electron GUI's favorites are stored separately and aren't imported automatically.
 
 ## View Copilot Usage
 
