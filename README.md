@@ -1,32 +1,49 @@
 # opencode-desktop-manager
 
-Personal enhancements for OpenCode Desktop that make everyday use smoother. Built for **OpenCode V2**.
+Personal enhancements for OpenCode Desktop. Built for **OpenCode V2** / Desktop 2.6.x.
+
+This branch (`feature/rune-gui`) replaces the legacy SolidJS GUI with a Rune GUI plugin
+(`rune-gui/`, packaged as `dist/gui/`). The server bundle in `dist/index.js` remains
+available for existing server modules.
 
 ## Features
 
-- **Session Manager** — Browse, group, search, and reopen sessions from a titlebar dialog.
-- **Session Favorites** — Pin important sessions and migrate earlier bookmarks.
-- **GitHub Copilot Fusion** — Route Copilot turns through Fusion variants with the existing OAuth connection.
+### Rune GUI
+
+- **Session Manager** — Browse, group by project, search, reopen, and manage sessions from
+  the titlebar. Favorites and recent sessions are shown in separate sections, with
+  expand/collapse controls, per-session actions, and a confirmation flow for deleting
+  unfavorited sessions.
+- **Session Favorites** — Pin sessions from the session header, the Session Manager, or the
+  command palette. Favorites are stored per server and older bookmark data is migrated.
 - **GitHub Copilot Usage** — Check plan, credits, and reset times from the titlebar.
-- **WorkBuddy Usage & Check-in** — Track multiple WorkBuddy accounts, credits, and daily rewards.
-- **Model Availability Tester** — Measure latency and availability of enabled models in Model Settings.
-- **Right Phrase** — Generate English phrasing and reply drafts from the titlebar.
-- **New Window** — Open another desktop window using the app's native menu action on macOS and shortcut on Windows/Linux.
-- **Dock Window** — Move the current window to the top-left corner of the primary display.
-- **Provider Proxy** — Select providers whose model requests should use an HTTP CONNECT proxy.
+- **WorkBuddy Usage & Check-in** — Track multiple WorkBuddy accounts, balances, credit
+  packages, and daily rewards, and check in from the dialog.
+
+### Server modules
+
+- **GitHub Copilot Fusion** — Route Copilot turns through Fusion variants with the existing
+  OAuth connection.
+- **Provider Proxy** — Optional CONNECT proxy routing service and RPCs.
+- **Request Diagnostics** — Per-session request diagnostics service and RPCs.
+- **WorkBuddy** — Account auth/provider integration and usage RPCs.
+
+The legacy GUIs for Dock Window, New Window, Model Availability Tester, Provider Proxy,
+Right Phrase, and Request Diagnostics are not part of this Rune GUI yet.
 
 ## Installation
 
 ### Method 1: GitHub Package (Recommended)
 
-Add the repository directly to your OpenCode configuration. In your global `~/.config/opencode/opencode.jsonc`:
+Add the repository directly to your OpenCode configuration. In your global
+`~/.config/opencode/opencode.jsonc`:
 
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
     {
-      "package": "github:OrekiYuta/opencode-desktop-manager",
+      "package": "github:OrekiYuta/opencode-desktop-manager#feature/rune-gui",
       "options": {
         "timeoutMs": 40000,
         "route": "conversation"
@@ -39,12 +56,16 @@ Add the repository directly to your OpenCode configuration. In your global `~/.c
 Or install via OpenCode CLI:
 
 ```sh
-opencode plugin add github:OrekiYuta/opencode-desktop-manager
+opencode plugin add github:OrekiYuta/opencode-desktop-manager#feature/rune-gui
 ```
+
+Windows users who want the stable GUI should keep using
+`github:OrekiYuta/opencode-desktop-manager` (without the branch suffix).
 
 ### Method 2: Local Directory
 
-Clone the repository and reference its local directory in `~/.config/opencode/opencode.jsonc`:
+Clone the repository and reference its local directory in
+`~/.config/opencode/opencode.jsonc`:
 
 ```jsonc
 {
@@ -55,67 +76,94 @@ Clone the repository and reference its local directory in `~/.config/opencode/op
 }
 ```
 
+## Use Session Manager
+
+Open **Session Manager** from the titlebar or command palette, or run `/sessions`.
+The dialog shows favorites and recent sessions grouped by project. Use the search field
+to filter by project, directory, session title, or session ID.
+
+- Use **Open** to switch to a session.
+- Use **Favorite** / **Unfavorite** on a card, or the star button in the session header, to
+  add or remove a favorite.
+- Use **Delete** on a session card to delete that session after confirmation.
+- Use **Clear unfavorited** to permanently delete unfavorited, non-archived root sessions
+  and their child sessions from the built-in service after confirmation. Favorite sessions
+  are kept.
+
+Favorites are stored per server. Pinned sessions from older versions remain favorites on the
+built-in server.
+
 ## View Copilot Usage
 
 1. Connect GitHub Copilot in OpenCode and make the intended connection active.
-2. In OpenCode Desktop, click **GitHub Copilot Usage** beside **Session Manager**, or search for **Open GitHub Copilot Usage** in the command palette.
-3. The dialog checks for updated data every five minutes while open and offers **Refresh**. Successful responses are cached for 60 seconds; requests are limited to one every 15 seconds per active connection, with longer backoff when GitHub requests it. A snapshot older than one hour, or retained after an unsuccessful refresh, is marked stale.
+2. In OpenCode Desktop, click **GitHub Copilot Usage** in the titlebar, or search for
+   **Open GitHub Copilot Usage** in the command palette (or run `/copilot-usage`).
+3. The dialog checks for updated data every five minutes while the plugin is loaded and
+   offers **Refresh**. Successful responses are cached for 60 seconds; requests are limited
+   to one every 15 seconds per active connection, with longer backoff when GitHub requests
+   it. A snapshot older than one hour, or retained after an unsuccessful refresh, is marked
+   stale.
 
-The GitHub username is fetched separately and may be unavailable even when usage is available. Credit values and percentages are shown only when the response establishes a token-billed, finite quota. Unlimited, non-token-billed, missing or unrecognized fields are not treated as AI credits. Dates are displayed in the local time zone.
+The GitHub username is fetched separately and may be unavailable even when usage is
+available. Credit values and percentages are shown only when the response establishes a
+token-billed, finite quota. Unlimited, non-token-billed, missing or unrecognized fields are
+not treated as AI credits. Dates are displayed with the plugin's locale formatters in the
+local time zone.
 
-The GUI plugin API is experimental; button placement and compatibility depend on the Desktop release. Usage is for the active account, not the current conversation. The endpoint and field meanings are based on observed responses and may differ by plan; they are not a stable GitHub public API.
+The GUI plugin API is experimental; button placement and compatibility depend on the
+Desktop release. Usage is for the active account, not the current conversation. The
+endpoint and field meanings are based on observed responses and may differ by plan; they are
+not a stable GitHub public API.
 
-## Use Provider Proxy
+## View WorkBuddy Usage
 
-Open **Provider Proxy** from the titlebar or command palette, enter an HTTP proxy origin, add configured providers from the dropdown, and save. Unselected providers use their normal route. Selected model requests are sent through a local relay and the configured HTTP CONNECT proxy; a proxy failure does not trigger a direct retry. Remove a provider and save to restore the normal route for future requests. Google Gemini's direct route may be unavailable in some regions; the dialog links to Google's region list.
-
-Only HTTP proxy URLs without credentials, paths, or query strings are supported. After saving, test the provider connection, then select up to ten models to test individually. The connection test performs CONNECT and TLS only; it sends no prompt or API key. It uses configured HTTPS endpoints or the known Google endpoint and reports unresolved endpoints rather than guessing. A successful connection does not verify credentials, model access, or regional availability. Model tests send a fixed prompt in temporary sessions, may incur charges, and attempt to remove those sessions afterward; cleanup failures are reported. WebSocket model requests for selected providers are blocked. Providers with incompatible request signing, non-HTTPS endpoints, or plugins that change network requests may not work with this mechanism. This setting is not a system-wide proxy and does not route unrelated traffic, tools, authentication, or provider metadata.
-
-The dropdown shows providers with enabled chat models in OpenCode's current inventory; a provider without such a model will not appear, and inclusion does not guarantee its credentials or network connection work. The inventory can change during startup; reopen the dialog if a newly configured provider is missing. Previously selected providers that disappear can still be removed. If saved settings cannot be read, the dialog offers an explicit reset; confirming it erases the selection and restores normal routing, which can be direct.
-
-Copilot Fusion is unavailable while GitHub Copilot is selected for proxying: its separate routing service does not use the model request hook. Choose another Copilot model or remove GitHub Copilot from the selection. Third-party plugins that send requests outside OpenCode's model hooks can bypass this setting; do not rely on it as a system-wide network isolation guarantee.
-
-## Use Right Phrase
-
-1. Open a session, then click **Right Phrase** in the titlebar or search for **Open Right Phrase** in the command palette. You can also run `/right-phrase <text>`.
-2. Choose **Say it** to rewrite Chinese into English, or **Reply** to translate received English and draft replies.
-3. Select **Generate phrases** or **Generate replies**. To change models, use the session composer before generating. Free models cannot be used for this feature, so switch to another model first.
-4. Copy any result, or select **Insert** to place it in the composer. Nothing is sent automatically.
-
-The selected provider receives the text you submit. The plugin keeps no history and does not read the session, files, or clipboard on its own. Generation is cancelled when the dialog closes, and a 45-second timeout prevents a stuck request.
+Open **WorkBuddy Usage** from the titlebar or command palette (or run `/workbuddy`).
+The dialog shows each connected WorkBuddy account, total remaining credits, plan base and
+platform reward credit summaries, reward package details with valid/expired tabs, and
+daily check-in status. Use **Check In All Accounts** to claim available daily rewards for
+all eligible accounts. Data refreshes every five minutes and can be refreshed manually.
 
 ## Development & Build
 
-Requires Node.js (v20+) and an OpenCode Desktop release supporting the V2 GUI plugin API.
+Requires Node.js (v20+) and an OpenCode Desktop 2.6.x release supporting the Rune GUI
+plugin API.
 
 ```sh
 # Install dependencies
 npm install
 
-# Build CommonJS bundle for OpenCode Desktop
+# Build the Rune GUI bundle into dist/gui and the server bundle into dist/index.js
 npm run compile
 
-# Watch mode for local development
+# Watch mode for the Rune GUI bundle
 npm run dev
 ```
+
+### Project layout
+
+- `rune-gui/` — Rune GUI plugin source (`plugin.toml`, locale JSON, TypeScript modules).
+  `rune-gui/build.mjs` bundles it to CommonJS at `dist/gui/init.js` and copies
+  `plugin.toml` and `locales/` into `dist/gui/`.
+- `src/` — Server modules and shared pure modules used by both the server and the Rune GUI
+  (for example `src/session-manager/favorites.ts` and `src/session-manager/project-groups.ts`).
+- `tests/` — Node unit tests.
+- `dist/` — Tracked build output (`dist/index.js` and `dist/gui/`).
+
+The Rune GUI runs in a restricted runtime: it uses CommonJS, has no JSX or global `Intl`,
+and renders with synchronous `ui.*` builders. See `AGENTS.md` for details.
 
 ### Run Tests
 
 ```sh
-# Typecheck
+# Typecheck server and Rune GUI sources
 npm run typecheck
 
 # Unit tests
 npm test
 
-# Launch browser UI fixture
-npm run test:ui
+# Rebuild both bundles
+npm run compile
 ```
-
-Open `http://127.0.0.1:5188/tests/model-availability-tester/model-tester.html` and click **Run regression checks**
-to verify the model availability tester against the OpenCode 2.3 dialog/settings DOM structure.
-The fixture uses a mock model service and covers centered/responsive sizing, scoped
-badges and controls, search updates, cancellation, and plugin cleanup.
 
 ## License
 
