@@ -28,6 +28,7 @@ available for existing server modules.
   replies, with the current composer model.
 - **Model Availability Tester** — Test enabled chat models and show their latency or failure
   in the model picker for 24 hours.
+- **ICA Usage** — Track the weekly spend of each ICA API key from the sidebar.
 - **Open session in a new window** — Hand the current session to the next window opened
   with File → New Window.
 
@@ -36,6 +37,7 @@ available for existing server modules.
 - **GitHub Copilot Fusion** — Route Copilot turns through Fusion variants with the existing
   OAuth connection.
 - **Right Phrase** and **Model Availability Tester** — Generation RPCs with cancellation.
+- **ICA Usage** — Per-key spend tracking and usage RPCs.
 - **Provider Proxy** — CONNECT proxy routing service and RPCs.
 - **Request Diagnostics** — Per-session request diagnostics service and RPCs.
 - **WorkBuddy** — Account auth/provider integration and usage RPCs.
@@ -161,6 +163,34 @@ model picker as badges, but OpenCode Desktop 2.6.4 shows plugin badges only in i
 dialog. The compact model menu (wide windows with a paid provider connected) and the
 narrow-window drawer don't show them. WorkBuddy and proxied providers, and free models that
 require a session, are tested in a temporary session that is removed afterwards.
+
+## View ICA Usage
+
+Add each ICA gateway as an OpenCode provider with an HTTPS `baseURL` and connect its API
+key. Open **ICA Usage** from the sidebar or the command palette (or run `/ica-usage`). Each
+provider has its own column; the sidebar shows each provider's current value.
+
+Usage is the gateway's cumulative `x-litellm-key-spend` for the key (1 credit = 1 USD), read
+from OpenCode's own responses. When no recent value is known, the plugin sends one free probe
+with `max_tokens: 1`: once if nothing was ever observed, when the dialog opens and the value
+is older than 30 minutes, or on **Refresh** (at most once every 30 seconds per provider). If
+a probe ever reports a cost, that model is not used again. Keys are sent only to their own
+provider's base URL and are never stored; only a key fingerprint and spend values are kept.
+
+The weekly reset is estimated as Monday 00:00 UTC. Weekly usage is the spend since the last
+value seen before the reset; it is unknown until a value from the previous week is available,
+and marked approximate (≈) when that value is old.
+
+Options (in the plugin's `options` object):
+
+```jsonc
+"icaUsage": {
+  // Personal weekly limit, for all providers or per provider ID. Without it, no percentage is shown.
+  "weeklyLimit": 500,
+  // Optional: which providers to show, in order. Detected automatically by default.
+  "providers": ["<provider-id>"]
+}
+```
 
 ## Open a session in a new window
 
