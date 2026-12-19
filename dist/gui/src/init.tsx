@@ -1,6 +1,7 @@
 import plugin from "@opencode/plugin"
 import { createDialogHub } from "./dialog-hub"
 import { setupCopilotUsage } from "./copilot-usage"
+import { setupModelTester } from "./model-tester"
 import { setupNewWindow } from "./new-window"
 import { setupRequestDiagnostics } from "./request-diagnostics"
 import { setupSessionManager } from "./session-manager"
@@ -12,5 +13,6 @@ export default plugin.defineWindow((ctx) => {
   setupCopilotUsage(ctx, hub)
   setupWorkBuddy(ctx, hub)
   setupRequestDiagnostics(ctx)
+  setupModelTester(ctx, hub)
   setupNewWindow(ctx)
 })

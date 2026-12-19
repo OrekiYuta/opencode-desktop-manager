@@ -22,6 +22,8 @@ available for existing server modules.
   packages, and daily rewards, and check in from the dialog.
 - **Request Diagnostics** — Review a session's model requests, retries, and failures in a
   session panel.
+- **Model Availability Tester** — Test enabled chat models and show their latency or failure
+  in the model picker for 24 hours.
 - **Open session in a new window** — Hand the current session to the next window opened
   with File → New Window.
 
@@ -29,12 +31,13 @@ available for existing server modules.
 
 - **GitHub Copilot Fusion** — Route Copilot turns through Fusion variants with the existing
   OAuth connection.
+- **Right Phrase** and **Model Availability Tester** — Generation RPCs with cancellation.
 - **Provider Proxy** — Optional CONNECT proxy routing service and RPCs.
 - **Request Diagnostics** — Per-session request diagnostics service and RPCs.
 - **WorkBuddy** — Account auth/provider integration and usage RPCs.
 
-The legacy GUIs for Dock Window, Model Availability Tester, Provider Proxy, and Right Phrase
-are not part of this Rune GUI yet.
+The legacy GUIs for Dock Window, Provider Proxy, and Right Phrase are not part of this Rune
+GUI yet.
 
 ## Installation
 
@@ -119,6 +122,19 @@ session header, the side panel's **+** (Add tab) menu, or the command palette (o
 `/request-diagnostics`). The panel lists the session's model requests with their retries,
 delays and failures, filtered by status. **Clear records** removes the diagnostics without
 changing the conversation.
+
+## Test model availability
+
+Open **Model Tester** from the sidebar or the command palette (or run `/test-models`). It
+lists the enabled chat models on the current server. Test one model, the models matching a
+search, or all of them; up to three run at a time, and **Cancel tests** stops the run. Tests
+send a short prompt and may use provider credits.
+
+Results are kept for 24 hours and shown in the tester. The tester also sends them to the
+model picker as badges, but OpenCode Desktop 2.6.4 shows plugin badges only in its full model
+dialog. The compact model menu (wide windows with a paid provider connected) and the
+narrow-window drawer don't show them. WorkBuddy and proxied providers, and free models that
+require a session, are tested in a temporary session that is removed afterwards.
 
 ## Open a session in a new window
 
