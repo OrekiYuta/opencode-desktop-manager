@@ -218,9 +218,10 @@ npm run dev
 
 ### Project layout
 
-- `rune-gui/` — GUI source, including the manifest, Rune TSX views, pure TypeScript modules,
-  locales, and icons. `rune-gui/build.mjs` copies them into `dist/gui/` unchanged;
-  OpenCode loads `src/init.tsx` and its local modules from that package.
+- `rune-gui/` — GUI source, including the manifest, Rune TSX views, pure TypeScript modules
+  (`rune-gui/src/shared/`), locales, and icons. `rune-gui/build.mjs` copies them into
+  `dist/gui/` unchanged; OpenCode loads `src/init.tsx` and its local modules from that
+  package.
 - `src/` — Server modules.
 - `scripts/` — One-time maintenance scripts, such as the legacy favorites export.
 - `tests/` — Node unit tests.

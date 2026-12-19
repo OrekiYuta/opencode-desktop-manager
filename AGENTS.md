@@ -54,11 +54,18 @@ accept the desktop trust prompt again before testing the GUI.
   plain `.ts` for logic, and the host's `I18n.Number` / `I18n.Date` helpers for formatting.
 - Runtime imports must stay within the GUI package (besides host-provided modules like
   `@opencode/ui`); type-only server imports are fine. Do not import SolidJS or browser APIs.
+  Put logic shared with tests in `rune-gui/src/shared/`.
 - Titlebar items call `show()` again after any plugin signal fires. Use `view.Memo(key,
   version, fn)` for reactive dialogs/slots and include every reactive dependency in the
   version string.
 - For overlay search inputs, request focus with `Layout.Focus(key)`; do not focus an editor
   before the overlay is mounted in Desktop 2.6.4.
+- Opening a plugin dialog replaces any other one without calling its `onDismiss`. Register
+  cleanup with `hub.onReplaced(id, cleanup)` and record the active dialog with `hub.set(id)`.
+- Rune RPC calls have no abort signal. Long server work takes a `System.RandomId()` job ID
+  and offers a separate `cancel` method (see `src/generation/jobs.ts`).
+- Live checks must never confirm destructive actions such as deleting sessions; open the
+  confirmation and cancel it.
 - Rebuild before previewing: `npm run compile`.
 - For visual checks, run the desktop app from the local checkout and verify the relevant
   dialog, including narrow/wide layouts when changing responsive styles.
