@@ -24,6 +24,8 @@ available for existing server modules.
   server, test the proxy, and test a provider's models through it.
 - **Request Diagnostics** — Review a session's model requests, retries, and failures in a
   session panel.
+- **Right Phrase** — Find natural English phrasing, or translate a message and draft
+  replies, with the current composer model.
 - **Model Availability Tester** — Test enabled chat models and show their latency or failure
   in the model picker for 24 hours.
 - **Open session in a new window** — Hand the current session to the next window opened
@@ -38,7 +40,8 @@ available for existing server modules.
 - **Request Diagnostics** — Per-session request diagnostics service and RPCs.
 - **WorkBuddy** — Account auth/provider integration and usage RPCs.
 
-The legacy GUIs for Dock Window and Right Phrase are not part of this Rune GUI yet.
+The legacy **Dock Window** feature is not available in the Rune GUI. OpenCode Desktop 2.6.4
+does not let plugins move or resize its main windows.
 
 ## Installation
 
@@ -134,6 +137,17 @@ session header, the side panel's **+** (Add tab) menu, or the command palette (o
 `/request-diagnostics`). The panel lists the session's model requests with their retries,
 delays and failures, filtered by status. **Clear records** removes the diagnostics without
 changing the conversation.
+
+## Use Right Phrase
+
+Open **Right Phrase** from the sidebar or the command palette, or run `/right-phrase` with
+optional text to prefill. **Say it** turns Chinese into natural English options in different
+tones; **Reply** translates an English message and suggests replies. Copy an option or insert
+it into the composer.
+
+Right Phrase uses the composer's current model (or the server default) without creating a
+session, so it can't use free models that require sessions or providers routed through
+Provider Proxy. It doesn't save a history; your model provider receives the text.
 
 ## Test model availability
 

@@ -5,6 +5,7 @@ import { setupModelTester } from "./model-tester"
 import { setupNewWindow } from "./new-window"
 import { setupProviderProxy } from "./provider-proxy"
 import { setupRequestDiagnostics } from "./request-diagnostics"
+import { setupRightPhrase } from "./right-phrase"
 import { setupSessionManager } from "./session-manager"
 import { setupWorkBuddy } from "./workbuddy"
 
@@ -15,6 +16,7 @@ export default plugin.defineWindow((ctx) => {
   setupWorkBuddy(ctx, hub)
   setupProviderProxy(ctx, hub)
   setupRequestDiagnostics(ctx)
+  setupRightPhrase(ctx, hub)
   setupModelTester(ctx, hub)
   setupNewWindow(ctx)
 })
