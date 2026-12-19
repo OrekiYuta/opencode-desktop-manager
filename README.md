@@ -22,6 +22,8 @@ available for existing server modules.
   packages, and daily rewards, and check in from the dialog.
 - **Request Diagnostics** — Review a session's model requests, retries, and failures in a
   session panel.
+- **Open session in a new window** — Hand the current session to the next window opened
+  with File → New Window.
 
 ### Server modules
 
@@ -31,8 +33,8 @@ available for existing server modules.
 - **Request Diagnostics** — Per-session request diagnostics service and RPCs.
 - **WorkBuddy** — Account auth/provider integration and usage RPCs.
 
-The legacy GUIs for Dock Window, New Window, Model Availability Tester, Provider Proxy,
-and Right Phrase are not part of this Rune GUI yet.
+The legacy GUIs for Dock Window, Model Availability Tester, Provider Proxy, and Right Phrase
+are not part of this Rune GUI yet.
 
 ## Installation
 
@@ -117,6 +119,13 @@ session header, the side panel's **+** (Add tab) menu, or the command palette (o
 `/request-diagnostics`). The panel lists the session's model requests with their retries,
 delays and failures, filtered by status. **Clear records** removes the diagnostics without
 changing the conversation.
+
+## Open a session in a new window
+
+Use the **Open session in a new window** button in the session header, or the command of the
+same name, then choose **File → New Window** (⇧⌘N, or Ctrl+Shift+N). The new window opens
+the session. The request expires after 60 seconds and can be cancelled from its
+notification. OpenCode Desktop doesn't let plugins open windows themselves.
 
 ## View Copilot Usage
 

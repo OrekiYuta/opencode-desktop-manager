@@ -168,5 +168,10 @@
   "diagnostics.primary": "Primary",
   "diagnostics.compaction": "Compaction",
   "diagnostics.titleRequest": "Title",
-  "diagnostics.generate": "Generate"
+  "diagnostics.generate": "Generate",
+
+  "window.session": "Open session in a new window",
+  "window.nativeHint": "Choose File → New Window ({{shortcut}}).",
+  "window.queued": "Session ready for the next new window",
+  "window.expired": "New window request expired"
 }
