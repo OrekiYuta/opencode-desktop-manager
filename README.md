@@ -20,6 +20,8 @@ available for existing server modules.
 - **GitHub Copilot Usage** — Check plan, credits, and reset times from the sidebar.
 - **WorkBuddy Usage & Check-in** — Track multiple WorkBuddy accounts, balances, credit
   packages, and daily rewards, and check in from the dialog.
+- **Provider Proxy** — Choose which model providers use an HTTP CONNECT proxy on the current
+  server, test the proxy, and test a provider's models through it.
 - **Request Diagnostics** — Review a session's model requests, retries, and failures in a
   session panel.
 - **Model Availability Tester** — Test enabled chat models and show their latency or failure
@@ -32,12 +34,11 @@ available for existing server modules.
 - **GitHub Copilot Fusion** — Route Copilot turns through Fusion variants with the existing
   OAuth connection.
 - **Right Phrase** and **Model Availability Tester** — Generation RPCs with cancellation.
-- **Provider Proxy** — Optional CONNECT proxy routing service and RPCs.
+- **Provider Proxy** — CONNECT proxy routing service and RPCs.
 - **Request Diagnostics** — Per-session request diagnostics service and RPCs.
 - **WorkBuddy** — Account auth/provider integration and usage RPCs.
 
-The legacy GUIs for Dock Window, Provider Proxy, and Right Phrase are not part of this Rune
-GUI yet.
+The legacy GUIs for Dock Window and Right Phrase are not part of this Rune GUI yet.
 
 ## Installation
 
@@ -114,6 +115,17 @@ GUI once on macOS:
 2. In OpenCode Desktop, run **Import legacy favorites** from the command palette (or
    `/import-legacy-favorites`). Existing favorites are kept, legacy favorites without a
    server are added to the built-in server, and the staged file is removed afterwards.
+
+## Configure Provider Proxy
+
+Open **Provider Proxy** from the sidebar or the command palette (or run `/provider-proxy`).
+Enter an HTTP proxy address without credentials, add the providers whose requests should use
+it, and choose **Save changes**. Selections apply to new requests on the current server.
+
+- **Test connection** checks CONNECT and TLS through the proxy for a saved provider without
+  sending a model request.
+- **Test selected models** sends real requests for up to 10 models of a saved provider.
+- If the saved settings can't be read, routing stays guarded until you confirm a reset.
 
 ## View Request Diagnostics
 

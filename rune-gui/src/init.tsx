@@ -3,6 +3,7 @@ import { createDialogHub } from "./dialog-hub"
 import { setupCopilotUsage } from "./copilot-usage"
 import { setupModelTester } from "./model-tester"
 import { setupNewWindow } from "./new-window"
+import { setupProviderProxy } from "./provider-proxy"
 import { setupRequestDiagnostics } from "./request-diagnostics"
 import { setupSessionManager } from "./session-manager"
 import { setupWorkBuddy } from "./workbuddy"
@@ -12,6 +13,7 @@ export default plugin.defineWindow((ctx) => {
   setupSessionManager(ctx, hub)
   setupCopilotUsage(ctx, hub)
   setupWorkBuddy(ctx, hub)
+  setupProviderProxy(ctx, hub)
   setupRequestDiagnostics(ctx)
   setupModelTester(ctx, hub)
   setupNewWindow(ctx)

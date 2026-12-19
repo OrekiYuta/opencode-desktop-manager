@@ -1,4 +1,4 @@
-import type { ProviderProxyState } from "./types.js"
+import type { ProviderProxyState } from "../../../src/provider-proxy/types"
 
 export function updateSelection(current: string[], id: string, enabled: boolean): string[] {
   return enabled ? current.includes(id) ? current : [...current, id] : current.filter((value) => value !== id)
