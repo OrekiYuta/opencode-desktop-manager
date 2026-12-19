@@ -16,6 +16,8 @@ interface SidebarAction {
 /** The host's titlebar pills only expand on hover or focus. Footer actions can always show their labels. */
 export function addSidebarAction(ctx: WindowContext, hub: DialogHub, action: SidebarAction): void {
   const key = sidebarActionKey(action.id)
+  // A hot reload keeps memoized nodes whose version is unchanged, along with the old script's handlers.
+  const load = ctx.GetService("System").RandomId()
   ctx.AddSlot({
     id: key,
     at: "sidebar.footer",
@@ -24,7 +26,7 @@ export function addSidebarAction(ctx: WindowContext, hub: DialogHub, action: Sid
       const label = action.label()
       const summary = action.summary?.()
       const active = hub.active() === action.id
-      return view.Memo(key, `${label}|${summary ?? ""}|${active}`, () => (
+      return view.Memo(key, `${load}|${label}|${summary ?? ""}|${active}`, () => (
         <row
           key={key}
           role="button"
