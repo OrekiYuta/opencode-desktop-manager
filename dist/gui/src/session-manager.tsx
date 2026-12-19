@@ -1,4 +1,5 @@
 import { belongsToServer, findFavorite, type Favorite } from "./shared/favorites"
+import { LEGACY_FAVORITES_FILE, mergeLegacyFavorites, parseLegacyFavorites } from "./shared/legacy-favorites"
 import {
   groupSessionsByProject,
   type ProjectGroup,
@@ -42,6 +43,7 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
   const Tabs = ctx.GetService("Tabs")
   const Layout = ctx.GetService("Layout")
   const Sessions = ctx.GetService("Sessions")
+  const App = ctx.GetService("App")
 
   const favorites = Store.Value<Favorite[]>("favorites", [])
   const changed = ctx.CreateSignal()
@@ -56,6 +58,7 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
   let clearBusy = false
   let query = ""
   let generation = 0
+  let importing = false
   const pinBusy: Record<string, boolean> = {}
   const collapsed: Record<string, boolean> = {}
   const expandedRecent: Record<string, boolean> = {}
@@ -871,6 +874,31 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     void load()
   }
 
+  async function importLegacyFavorites() {
+    if (importing) return
+    importing = true
+    try {
+      const raw = await App.ReadDataFileAsync(LEGACY_FAVORITES_FILE)
+      if (!raw) {
+        Toast.Info(I18n.T("manager.importMissing"), App.PluginDataDir())
+        return
+      }
+      const imported = parseLegacyFavorites(raw)
+      const current = favorites.Get()
+      const merged = mergeLegacyFavorites(current, imported)
+      favorites.Set(merged)
+      Toast.Success(I18n.T("manager.importDone", { count: merged.length - current.length }))
+      if (hub.active() === "session-manager") void load()
+      // Give the host's debounced store write time to flush before consuming the export.
+      await task.wait(0.5)
+      if (!(await App.DeleteDataFileAsync(LEGACY_FAVORITES_FILE))) Toast.Info(I18n.T("manager.importFileKept"))
+    } catch {
+      Toast.Error(I18n.T("manager.importFailed"))
+    } finally {
+      importing = false
+    }
+  }
+
   addSidebarAction(ctx, hub, {
     id: "session-manager",
     order: 10,
@@ -905,6 +933,9 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
       })
     },
   })
+
+  ctx.AddCommand({ id: "import-legacy-favorites", title: I18n.T("manager.importLegacy"),
+    group: I18n.T("manager.commandGroup"), slash: { name: "import-legacy-favorites" }, run: importLegacyFavorites })
 
   ctx.AddCommand({
     id: "unpin-current",

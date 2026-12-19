@@ -15,7 +15,8 @@ available for existing server modules.
   expand/collapse controls, per-session actions, and a confirmation flow for deleting
   unfavorited sessions.
 - **Session Favorites** — Pin sessions from the session header, the Session Manager, or the
-  command palette. Favorites are stored per server.
+  command palette. Favorites are stored per server, and favorites from the legacy GUI can be
+  imported once.
 - **GitHub Copilot Usage** — Check plan, credits, and reset times from the sidebar.
 - **WorkBuddy Usage & Check-in** — Track multiple WorkBuddy accounts, balances, credit
   packages, and daily rewards, and check in from the dialog.
@@ -92,8 +93,20 @@ project, directory, session title, or session ID.
   and their child sessions from the built-in service after confirmation. Session trees that
   contain a favorite are kept. This action is disabled while viewing a remote server.
 
-Favorites are stored per server. Rune keeps its own favorites across plugin updates. The
-legacy Electron GUI's favorites are stored separately and aren't imported automatically.
+Favorites are stored per server. Rune keeps its own favorites across plugin updates.
+
+### Import legacy favorites
+
+The legacy Electron GUI stored favorites in its own database. To copy them into the Rune
+GUI once on macOS:
+
+1. Run `node scripts/stage-legacy-favorites.mjs` from this repository. It reads only the
+   legacy favorites from `~/Library/Application Support/ai.opencode.desktop/drafts.sqlite`
+   (read-only) and writes `legacy-favorites.json` to the plugin's data folder. Pass the
+   database and folder paths as arguments on other platforms.
+2. In OpenCode Desktop, run **Import legacy favorites** from the command palette (or
+   `/import-legacy-favorites`). Existing favorites are kept, legacy favorites without a
+   server are added to the built-in server, and the staged file is removed afterwards.
 
 ## View Copilot Usage
 
@@ -148,6 +161,7 @@ npm run dev
   locales, and icons. `rune-gui/build.mjs` copies them into `dist/gui/` unchanged;
   OpenCode loads `src/init.tsx` and its local modules from that package.
 - `src/` — Server modules.
+- `scripts/` — One-time maintenance scripts, such as the legacy favorites export.
 - `tests/` — Node unit tests.
 - `dist/` — Tracked build output (`dist/index.js` and `dist/gui/`).
 
