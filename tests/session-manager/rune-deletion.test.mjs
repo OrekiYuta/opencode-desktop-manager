@@ -63,6 +63,7 @@ function fixture({
       Changed: signal(),
     },
     Sessions: { RoutedChanged: signal() },
+    System: { RandomId: () => "load" },
     Store: {
       Value: () => ({
         Get: () => pins,
