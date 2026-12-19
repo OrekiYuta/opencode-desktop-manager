@@ -127,8 +127,8 @@ Open **Provider Proxy** from the sidebar or the command palette (or run `/provid
 Enter an HTTP proxy address without credentials, add the providers whose requests should use
 it, and choose **Save changes**. Selections apply to new requests on the current server.
 
-- **Test connection** checks CONNECT and TLS through the proxy for a saved provider without
-  sending a model request.
+- **Test connection** saves the draft and checks CONNECT and TLS through the proxy for that
+  provider without sending a model request.
 - **Test selected models** sends real requests for up to 10 models of a saved provider.
 - If the saved settings can't be read, routing stays guarded until you confirm a reset.
 
