@@ -739,8 +739,8 @@ var createFusionPlugin = (blockDirect = () => false) => Plugin.define({
         }
       }
       if (!anchor) {
-        const list = editor.list(provider).filter((model) => model.enabled !== false);
-        anchor = list.find((model) => /^gpt-/.test(model.id)) ?? list[0];
+        const list = editor.list(provider).filter((model2) => model2.enabled !== false);
+        anchor = list.find((model2) => /^gpt-/.test(model2.id)) ?? list[0];
       }
       if (!anchor) {
         warn("no enabled models found in provider 'github-copilot' \u2014 is Copilot connected? skipping fusion registration");
@@ -749,9 +749,9 @@ var createFusionPlugin = (blockDirect = () => false) => Plugin.define({
       state2.anchorWire = wireOfAnchor(anchor);
       debug(`fusion anchor: ${anchor.id} (modelID=${anchor.modelID}, package=${anchor.package}, wire=${state2.anchorWire})`);
       const effortSetting = (effort) => state2.anchorWire === "responses" ? { reasoningEffort: effort, reasoningSummary: "auto", include: ["reasoning.encrypted_content"] } : { reasoningEffort: effort };
-      editor.update(provider, MODEL_ID, (model) => {
+      editor.update(provider, MODEL_ID, (model2) => {
         const cloned = structuredClone(anchor);
-        Object.assign(model, cloned, {
+        Object.assign(model2, cloned, {
           id: MODEL_ID,
           providerID: provider,
           modelID: anchor.modelID,
@@ -1545,21 +1545,21 @@ var RequestDiagnosticsService = class {
     } catch {
     }
   }
-  isModelRef(model) {
-    if (!model || typeof model !== "object") return false;
-    const candidate = model;
+  isModelRef(model2) {
+    if (!model2 || typeof model2 !== "object") return false;
+    const candidate = model2;
     return typeof candidate.providerID === "string" && typeof candidate.id === "string";
   }
-  isValidIdentity(sessionID, model, kind) {
-    return typeof sessionID === "string" && sessionID.length > 0 && this.isModelRef(model) && typeof kind === "string" && ["primary", "compaction", "title", "generate"].includes(kind);
+  isValidIdentity(sessionID, model2, kind) {
+    return typeof sessionID === "string" && sessionID.length > 0 && this.isModelRef(model2) && typeof kind === "string" && ["primary", "compaction", "title", "generate"].includes(kind);
   }
-  createRecord(sessionID, agent, model, kind) {
+  createRecord(sessionID, agent, model2, kind) {
     return {
       id: `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       sessionID,
       status: "pending",
       startTime: Date.now(),
-      model: { provider: model.providerID, id: model.id },
+      model: { provider: model2.providerID, id: model2.id },
       ...typeof agent === "string" ? { agent } : {},
       kind,
       attempt: 1,
@@ -2842,17 +2842,17 @@ function toV2Model(m, providerIdStr) {
   return info;
 }
 function toV2Models(models, providerId) {
-  const converted = models.map((model) => toV2Model(model, providerId));
+  const converted = models.map((model2) => toV2Model(model2, providerId));
   const idsByName = /* @__PURE__ */ new Map();
-  for (const model of converted) {
-    const ids = idsByName.get(model.name) ?? /* @__PURE__ */ new Set();
-    ids.add(model.id);
-    idsByName.set(model.name, ids);
+  for (const model2 of converted) {
+    const ids = idsByName.get(model2.name) ?? /* @__PURE__ */ new Set();
+    ids.add(model2.id);
+    idsByName.set(model2.name, ids);
   }
-  for (const model of converted) {
-    if ((idsByName.get(model.name)?.size ?? 0) < 2) continue;
-    model.name = `${model.name} [${model.id}]`;
-    if (model.settings?.tui) model.settings.tui.name = model.name;
+  for (const model2 of converted) {
+    if ((idsByName.get(model2.name)?.size ?? 0) < 2) continue;
+    model2.name = `${model2.name} [${model2.id}]`;
+    if (model2.settings?.tui) model2.settings.tui.name = model2.name;
   }
   return converted;
 }
@@ -3361,12 +3361,12 @@ function configuredBaseURL(settings) {
 function providerEndpoints(providerID, providers, models) {
   const provider = providers.find((item) => item.id === providerID);
   if (!provider) return [];
-  const candidates = models.filter((model) => model.providerID === providerID && model.enabled !== false);
+  const candidates = models.filter((model2) => model2.providerID === providerID && model2.enabled !== false);
   const endpoints = /* @__PURE__ */ new Set();
-  for (const model of candidates) {
-    const modelHasURL = model.settings?.baseURL !== void 0;
+  for (const model2 of candidates) {
+    const modelHasURL = model2.settings?.baseURL !== void 0;
     const providerHasURL = provider.settings?.baseURL !== void 0;
-    const endpoint = modelHasURL ? configuredBaseURL(model.settings) : providerHasURL ? configuredBaseURL(provider.settings) : providerID === "google" ? "https://generativelanguage.googleapis.com/v1beta" : void 0;
+    const endpoint = modelHasURL ? configuredBaseURL(model2.settings) : providerHasURL ? configuredBaseURL(provider.settings) : providerID === "google" ? "https://generativelanguage.googleapis.com/v1beta" : void 0;
     if (!endpoint) return [];
     endpoints.add(endpoint);
   }
@@ -3411,6 +3411,12 @@ var ProviderProxyService = class {
   async blocksFusionDirect() {
     await this.refreshConfig();
     return this.configError || this.config.selectedProviders.includes("github-copilot");
+  }
+  // Stateless text endpoints cannot participate in the session routing hooks.
+  async requiresSession(providerID) {
+    await this.refreshConfig();
+    if (this.configError) return true;
+    return providerID ? this.config.selectedProviders.includes(providerID) : this.config.selectedProviders.length > 0;
   }
   async setup() {
     await this.refreshConfig();
@@ -3504,8 +3510,8 @@ var ProviderProxyService = class {
     let providersUnavailable = false;
     try {
       const [result, models] = await Promise.all([this.ctx.provider.list(), this.ctx.model.list({ types: ["chat"] })]);
-      const active = new Set(models.data.filter((model) => model.enabled !== false).map((model) => model.providerID));
-      providers = result.data.filter((provider) => provider.activation !== "disabled" && active.has(provider.id)).map((provider) => ({ id: provider.id, name: provider.name, available: true, models: models.data.filter((model) => model.providerID === provider.id && model.enabled !== false).map((model) => ({ id: model.id, name: model.name })) }));
+      const active = new Set(models.data.filter((model2) => model2.enabled !== false).map((model2) => model2.providerID));
+      providers = result.data.filter((provider) => provider.activation !== "disabled" && active.has(provider.id)).map((provider) => ({ id: provider.id, name: provider.name, available: true, models: models.data.filter((model2) => model2.providerID === provider.id && model2.enabled !== false).map((model2) => ({ id: model2.id, name: model2.name })) }));
     } catch {
       providersUnavailable = true;
     }
@@ -3579,7 +3585,7 @@ var ProviderProxyService = class {
       throw new Error("Select between one and ten models to test");
     }
     const inventory = await this.ctx.model.list({ types: ["chat"] });
-    const available = new Map(inventory.data.filter((model) => model.providerID === input.providerID && model.enabled !== false).map((model) => [model.id, model]));
+    const available = new Map(inventory.data.filter((model2) => model2.providerID === input.providerID && model2.enabled !== false).map((model2) => [model2.id, model2]));
     const uniqueIDs = [...new Set(input.modelIDs)];
     if (uniqueIDs.some((id) => !available.has(id))) throw new Error("One or more selected models are unavailable");
     const results = [];
@@ -3632,6 +3638,244 @@ var ProviderProxyService = class {
   }
 };
 
+// src/right-phrase/rpc.ts
+import { Rpc as Rpc5 } from "@opencode/plugin/rpc";
+
+// src/generation/abort.ts
+async function withAbort(operation, signal) {
+  if (!signal) return operation();
+  const error = () => new DOMException("Generation aborted", "AbortError");
+  if (signal.aborted) throw error();
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      signal.removeEventListener("abort", abort);
+      reject(error());
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    Promise.resolve().then(() => {
+      if (signal.aborted) throw error();
+      return operation();
+    }).then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+function errorMessage(error, depth = 0) {
+  if (typeof error === "string") return error;
+  if (!error || typeof error !== "object" || depth > 3) return void 0;
+  const value = error;
+  return errorMessage(value.message, depth + 1) ?? errorMessage(value.error, depth + 1) ?? errorMessage(value.data, depth + 1);
+}
+function isFreeUsageLimitError(error) {
+  return /free usage limit/i.test(errorMessage(error) ?? "");
+}
+
+// src/generation/jobs.ts
+var JOB_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+var CANCEL_TTL = 6e4;
+var MAX_PENDING_CANCELS = 64;
+function generationJobs(limit) {
+  const running = /* @__PURE__ */ new Map();
+  const cancelled = /* @__PURE__ */ new Map();
+  let disposed = false;
+  function cancel(id) {
+    if (disposed || !JOB_ID.test(id)) return false;
+    const controller = running.get(id);
+    if (controller) {
+      controller.abort();
+    } else {
+      const now = Date.now();
+      for (const [key, until] of cancelled) if (until <= now) cancelled.delete(key);
+      if (cancelled.size >= MAX_PENDING_CANCELS) {
+        const oldest = cancelled.keys().next().value;
+        if (oldest !== void 0) cancelled.delete(oldest);
+      }
+      cancelled.set(id, now + CANCEL_TTL);
+    }
+    return true;
+  }
+  async function run(id, signal, operation) {
+    if (disposed || !JOB_ID.test(id) || running.has(id) || running.size >= limit) return { status: "busy" };
+    const until = cancelled.get(id);
+    cancelled.delete(id);
+    if (signal.aborted || until !== void 0 && until > Date.now()) return { status: "cancelled" };
+    const controller = new AbortController();
+    running.set(id, controller);
+    const combined = AbortSignal.any([controller.signal, signal]);
+    try {
+      const value = await operation(combined);
+      if (combined.aborted) return { status: "cancelled" };
+      return { status: "ok", value };
+    } catch (error) {
+      if (combined.aborted) return { status: "cancelled" };
+      throw error;
+    } finally {
+      running.delete(id);
+    }
+  }
+  return { run, cancel, dispose() {
+    disposed = true;
+    cancelled.clear();
+    for (const controller of running.values()) controller.abort();
+  } };
+}
+
+// src/right-phrase/service.ts
+function buildPrompt(mode, input) {
+  if (mode === "say") {
+    return `You are a bilingual writing assistant. Rewrite the user's Chinese text into exactly 5 natural English expressions, ordered from casual to formal.
+Return strict JSON only with this shape:
+{"options":[{"tone":"short English tone label","english":"English expression","meaning":"brief Chinese tone note"}]}
+
+Rules:
+- Preserve the original meaning.
+- Do not add greetings or explanations outside the JSON.
+- "tone" and "meaning" must be written in English and Chinese respectively.
+- Return 5 options.
+
+Chinese text:
+${input}`;
+  }
+  return `You are a bilingual communication assistant. Translate the user's received English message into Chinese, then provide exactly 5 natural English replies ordered from warm and direct to formal.
+Return strict JSON only with this shape:
+{"translation":"Chinese translation","options":[{"tone":"short English tone label","english":"English reply","meaning":"brief Chinese meaning"}]}
+
+Rules:
+- Preserve the original meaning and intent.
+- Do not add explanations outside the JSON.
+- "tone" must be in English and "meaning" must be in Chinese.
+- Return 5 options.
+
+Received English message:
+${input}`;
+}
+function extractJson(text) {
+  const trimmed = text.trim();
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    const start = trimmed.indexOf("{");
+    const end = trimmed.lastIndexOf("}");
+    if (start >= 0 && end > start) return JSON.parse(trimmed.slice(start, end + 1));
+    throw new Error("The model returned text that could not be parsed as a result.");
+  }
+}
+function parseResult(value) {
+  if (!value || typeof value !== "object") throw new Error("The model returned an invalid result.");
+  const record2 = value;
+  const rawOptions = record2.options;
+  if (!Array.isArray(rawOptions)) throw new Error("The model did not return any phrase options.");
+  const options = rawOptions.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const option = item;
+    if (typeof option.english !== "string" || typeof option.tone !== "string") return [];
+    const tone = option.tone.trim();
+    const english = option.english.trim();
+    if (!tone || !english) return [];
+    return [{
+      tone,
+      english,
+      meaning: typeof option.meaning === "string" ? option.meaning.trim() : ""
+    }];
+  });
+  if (options.length === 0) throw new Error("The model did not return any usable phrase options.");
+  const translation = typeof record2.translation === "string" ? record2.translation.trim() : void 0;
+  return { translation, options: options.slice(0, 5) };
+}
+async function generateRightPhrase(client, options) {
+  const generate = client.experimental?.generate?.text ?? client.generate?.text;
+  if (!generate) throw new Error("Text generation is unavailable in this OpenCode version.");
+  const input = options.input.trim();
+  if (!input) throw new Error("Enter text before generating.");
+  const response = await withAbort(() => generate(
+    {
+      prompt: buildPrompt(options.mode, input),
+      model: options.model ?? null
+    },
+    { signal: options.signal }
+  ), options.signal);
+  return parseResult(extractJson(response.text));
+}
+
+// src/right-phrase/rpc.ts
+var job = { type: "string", minLength: 36, maxLength: 36 };
+var model = {
+  type: "object",
+  properties: { id: { type: "string" }, providerID: { type: "string" }, variant: { type: "string" } },
+  required: ["id", "providerID"],
+  additionalProperties: false
+};
+var RightPhraseRpc = Rpc5.define({
+  id: "right-phrase",
+  events: {},
+  methods: {
+    generate: {
+      input: {
+        type: "object",
+        properties: {
+          job,
+          mode: { enum: ["say", "reply"] },
+          input: { type: "string", maxLength: 4e3 },
+          model
+        },
+        required: ["job", "mode", "input"],
+        additionalProperties: false
+      },
+      output: {
+        type: "object",
+        properties: {
+          status: { enum: ["ok", "busy", "cancelled", "timeout", "freeModel", "proxy", "failed"] },
+          result: {
+            type: "object",
+            properties: {
+              translation: { type: "string" },
+              options: { type: "array", items: {
+                type: "object",
+                properties: { tone: { type: "string" }, english: { type: "string" }, meaning: { type: "string" } },
+                required: ["tone", "english", "meaning"],
+                additionalProperties: false
+              } }
+            },
+            required: ["options"],
+            additionalProperties: false
+          }
+        },
+        required: ["status"],
+        additionalProperties: false
+      }
+    },
+    cancel: {
+      input: { type: "object", properties: { job }, required: ["job"], additionalProperties: false },
+      output: { type: "object", properties: { cancelled: { type: "boolean" } }, required: ["cancelled"], additionalProperties: false }
+    }
+  }
+});
+async function setupRightPhraseRpc(ctx, requiresSession) {
+  const jobs = generationJobs(3);
+  await ctx.rpc.register(RightPhraseRpc, {
+    async generate(input, call) {
+      const request3 = input;
+      const timeout = AbortSignal.timeout(45e3);
+      try {
+        const result = await jobs.run(request3.job, call.signal, async (signal) => {
+          if (await requiresSession(request3.model?.providerID)) return void 0;
+          return generateRightPhrase(ctx, { ...request3, signal: AbortSignal.any([signal, timeout]) });
+        });
+        if (result.status !== "ok") return result;
+        if (!result.value) return { status: "proxy" };
+        const value = result.value;
+        return {
+          status: "ok",
+          result: { options: value.options, ...value.translation ? { translation: value.translation } : {} }
+        };
+      } catch (error) {
+        if (timeout.aborted) return { status: "timeout" };
+        return { status: isFreeUsageLimitError(error) ? "freeModel" : "failed" };
+      }
+    },
+    cancel: async (input) => ({ cancelled: jobs.cancel(input.job) })
+  });
+  return jobs.dispose;
+}
+
 // src/index.ts
 var index_default = Plugin2.define({
   id: github_copilot_fusion_default.id,
@@ -3664,8 +3908,11 @@ var index_default = Plugin2.define({
       get: async (input) => workbuddy.get(input),
       checkinAll: async () => workbuddy.checkinAll()
     });
+    const requiresSession = (providerID) => providerProxy.requiresSession(providerID);
+    const teardownRightPhrase = await setupRightPhraseRpc(ctx, requiresSession);
     const fusionTeardown = await createFusionPlugin(() => providerProxy.blocksFusionDirect()).setup(ctx);
     return async () => {
+      teardownRightPhrase();
       await teardownHooks?.();
       await teardownProviderProxy();
       await teardownProviders?.();

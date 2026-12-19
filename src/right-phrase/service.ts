@@ -1,3 +1,4 @@
+import { withAbort } from "../generation/abort.ts"
 import type { RightPhraseMode, RightPhraseResult } from "./types"
 
 type GenerateTextClient = {
@@ -20,25 +21,6 @@ export interface GenerateOptions {
 
 export function modelFromComposer(model: { modelID: string; providerID: string; variant?: string }) {
   return { id: model.modelID, providerID: model.providerID, ...(model.variant ? { variant: model.variant } : {}) }
-}
-
-// Some clients/providers do not settle promptly after aborting the underlying request.
-// Settle the UI immediately while still forwarding the signal to the transport.
-async function withAbort<T>(operation: () => Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return operation()
-  if (signal.aborted) throw new DOMException("Generation aborted", "AbortError")
-  return new Promise<T>((resolve, reject) => {
-    const abort = () => {
-      signal.removeEventListener("abort", abort)
-      reject(new DOMException("Generation aborted", "AbortError"))
-    }
-    signal.addEventListener("abort", abort, { once: true })
-    Promise.resolve().then(() => {
-      if (signal.aborted) throw new DOMException("Generation aborted", "AbortError")
-      return operation()
-    }).then(resolve, reject).finally(() => signal.removeEventListener("abort", abort))
-    if (signal.aborted) abort()
-  })
 }
 
 function buildPrompt(mode: RightPhraseMode, input: string): string {

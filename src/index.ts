@@ -10,6 +10,7 @@ import { setupWorkBuddyAuth } from "./workbuddy/auth.js"
 import { setupWorkBuddyProviders } from "./workbuddy/provider.js"
 import { ProviderProxyRpc } from "./provider-proxy/rpc.js"
 import { ProviderProxyService } from "./provider-proxy/service.js"
+import { setupRightPhraseRpc } from "./right-phrase/rpc.js"
 
 export default Plugin.define({
   id: fusionPlugin.id,
@@ -45,10 +46,13 @@ export default Plugin.define({
       get: async (input) => workbuddy.get(input as { refresh?: boolean }),
       checkinAll: async () => workbuddy.checkinAll(),
     })
+    const requiresSession = (providerID?: string) => providerProxy.requiresSession(providerID)
+    const teardownRightPhrase = await setupRightPhraseRpc(ctx, requiresSession)
 
     const fusionTeardown = await createFusionPlugin(() => providerProxy.blocksFusionDirect()).setup(ctx)
 
     return async () => {
+      teardownRightPhrase()
       await teardownHooks?.()
       await teardownProviderProxy()
       await teardownProviders?.()

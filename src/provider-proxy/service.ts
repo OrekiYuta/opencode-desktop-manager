@@ -44,6 +44,13 @@ export class ProviderProxyService {
     return this.configError || this.config.selectedProviders.includes("github-copilot")
   }
 
+  // Stateless text endpoints cannot participate in the session routing hooks.
+  async requiresSession(providerID?: string): Promise<boolean> {
+    await this.refreshConfig()
+    if (this.configError) return true
+    return providerID ? this.config.selectedProviders.includes(providerID) : this.config.selectedProviders.length > 0
+  }
+
   async setup(): Promise<() => Promise<void>> {
     await this.refreshConfig()
     await this.relay.start()
