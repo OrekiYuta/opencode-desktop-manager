@@ -20,6 +20,8 @@ available for existing server modules.
 - **GitHub Copilot Usage** — Check plan, credits, and reset times from the sidebar.
 - **WorkBuddy Usage & Check-in** — Track multiple WorkBuddy accounts, balances, credit
   packages, and daily rewards, and check in from the dialog.
+- **Request Diagnostics** — Review a session's model requests, retries, and failures in a
+  session panel.
 
 ### Server modules
 
@@ -30,7 +32,7 @@ available for existing server modules.
 - **WorkBuddy** — Account auth/provider integration and usage RPCs.
 
 The legacy GUIs for Dock Window, New Window, Model Availability Tester, Provider Proxy,
-Right Phrase, and Request Diagnostics are not part of this Rune GUI yet.
+and Right Phrase are not part of this Rune GUI yet.
 
 ## Installation
 
@@ -107,6 +109,14 @@ GUI once on macOS:
 2. In OpenCode Desktop, run **Import legacy favorites** from the command palette (or
    `/import-legacy-favorites`). Existing favorites are kept, legacy favorites without a
    server are added to the built-in server, and the staged file is removed afterwards.
+
+## View Request Diagnostics
+
+In a session, open **Request Diagnostics** from the **Request diagnostics** button in the
+session header, the side panel's **+** (Add tab) menu, or the command palette (or run
+`/request-diagnostics`). The panel lists the session's model requests with their retries,
+delays and failures, filtered by status. **Clear records** removes the diagnostics without
+changing the conversation.
 
 ## View Copilot Usage
 
