@@ -8,6 +8,7 @@ Personal enhancements for OpenCode Desktop that make everyday use smoother. Buil
 - **Session Favorites** — Pin important sessions and migrate earlier bookmarks.
 - **GitHub Copilot Fusion** — Route Copilot turns through Fusion variants with the existing OAuth connection.
 - **GitHub Copilot Usage** — Check plan, credits, and reset times from the titlebar.
+- **ICA Usage** — Track weekly spend of each IBM ICA API key from the titlebar.
 - **WorkBuddy Usage & Check-in** — Track multiple WorkBuddy accounts, credits, and daily rewards.
 - **Model Availability Tester** — Measure latency and availability of enabled models in Model Settings.
 - **Right Phrase** — Generate English phrasing and reply drafts from the titlebar.
@@ -64,6 +65,26 @@ Clone the repository and reference its local directory in `~/.config/opencode/op
 The GitHub username is fetched separately and may be unavailable even when usage is available. Credit values and percentages are shown only when the response establishes a token-billed, finite quota. Unlimited, non-token-billed, missing or unrecognized fields are not treated as AI credits. Dates are displayed in the local time zone.
 
 The GUI plugin API is experimental; button placement and compatibility depend on the Desktop release. Usage is for the active account, not the current conversation. The endpoint and field meanings are based on observed responses and may differ by plan; they are not a stable GitHub public API.
+
+## View ICA Usage
+
+1. Add each IBM ICA gateway as an OpenCode provider with an HTTPS `baseURL` on `api.servicesessentials.ibm.com` (Global) or `api.<region>.ica.ibm.com`, and connect its API key.
+2. Click **ICA Usage** in the titlebar, or search for **Open ICA Usage** in the command palette. Each provider has its own column.
+
+Usage is the gateway's cumulative `x-litellm-key-spend` for the key (1 credit = 1 USD), read from OpenCode's own ICA responses. When no recent value is known, the plugin sends one free probe (`ibm/granite-4-h-small`, `max_tokens: 1`, or another zero-cost chat model): once if nothing was ever observed, when the dialog opens and the value is older than 30 minutes, or on **Refresh** (at most once every 30 seconds per provider). If a probe ever reports a cost, that model is not used again. Keys are sent only to their own provider's base URL and are never stored; only a key fingerprint and spend values are kept.
+
+The weekly reset is estimated as Monday 00:00 UTC. Weekly usage is the spend since the last value seen before the reset; it is unknown until a value from the previous week is available, and marked approximate (≈) when that value is old. Only spend through these keys is counted, from any machine or tool; other keys, web chat and team usage are excluded.
+
+Options (in the plugin's `options` object):
+
+```jsonc
+"icaUsage": {
+  // Personal weekly limit, for all providers or per provider ID. Without it, no percentage is shown.
+  "weeklyLimit": 500,
+  // Optional: which providers to show, in order. Detected automatically by default.
+  "providers": ["ibm-ica-cpa-ctl", "IBM-ICA 2.0"]
+}
+```
 
 ## Use Provider Proxy
 

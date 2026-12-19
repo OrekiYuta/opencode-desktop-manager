@@ -5,6 +5,9 @@ import "../src/session-manager/favorites.css"
 import { groupSessionsByProject } from "../src/session-manager/project-groups"
 import { ProjectGroupSection } from "../src/session-manager/project-group-ui"
 import { SessionCardGrid } from "../src/session-manager/session-card-grid"
+import { IcaUsageDialog } from "../src/ibm-ica-usage/dialog"
+import { translateIcaUsage } from "../src/ibm-ica-usage/i18n"
+import "../src/ibm-ica-usage/usage.css"
 
 const styles = document.createElement("style")
 styles.textContent = `
@@ -32,6 +35,54 @@ styles.textContent = `
   @media(max-width: 500px) { body { padding: 20px 12px; } section { padding: 16px; } }
 `
 document.head.append(styles)
+
+const ICA_WEEK = { start: Date.UTC(2026, 11, 14), nextReset: Date.UTC(2026, 11, 21) }
+const icaFixtureResult = {
+  fetchedAt: Date.UTC(2026, 11, 19, 6),
+  providers: [
+    {
+      providerID: "ibm-ica-cpa-ctl", name: "IBM ICA 2.0 CPA CTL", label: "CPA CTL", instance: "REMEA", host: "api.remea.ica.ibm.com",
+      status: "ok", keySpend: 215.2471, observedAt: Date.UTC(2026, 11, 19, 5, 58), observedVia: "request",
+      week: { ...ICA_WEEK, used: 61.4, baselineAt: Date.UTC(2026, 11, 13, 22), basis: "carried" },
+      weeklyLimit: 500, freeModels: ["OpenAI GPT-6 Luna", "Granite 4 Small", "OpenAI GPT-5.6 Luna", "Gemma 4 26B Preview", "Llama 4 Maverick 17b Instruct", "Mistral Small"], stale: false, retryAfter: null, notice: null,
+    },
+    {
+      providerID: "IBM-ICA 2.0", name: "IBM ICA 2.0 Elias", label: "Elias", instance: "Global", host: "api.servicesessentials.ibm.com",
+      status: "server_error", keySpend: 14.21, observedAt: Date.UTC(2026, 11, 19, 5, 30), observedVia: "probe",
+      week: { ...ICA_WEEK, used: null, baselineAt: null, basis: "unknown" },
+      weeklyLimit: 500, freeModels: ["Granite 4 Small"], stale: true, retryAfter: null, notice: "probe_model_billed",
+    },
+  ],
+} as const
+
+const fixtureUi = {
+  Dialog: (props: any) => (
+    <div class="fixture-layout-preview" role="dialog" aria-label={props.title}>
+      <h3>{props.title}</h3>
+      <p>{props.description}</p>
+      {props.children}
+      <div style={{ "margin-top": "12px", "text-align": "end" }}>{props.footer}</div>
+    </div>
+  ),
+  Button: (props: any) => <button class="fixture-action" disabled={props.disabled} onClick={props.onClick}>{props.children}</button>,
+}
+
+function IcaUsageFixture() {
+  const [width, setWidth] = createSignal("640px")
+  const client = { rpc: () => ({ get: async () => { await new Promise((resolve) => setTimeout(resolve, 300)); return icaFixtureResult } }) }
+  return (
+    <section id="fixture-ica-usage">
+      <h2>ICA Usage</h2>
+      <div class="controls">
+        <button onClick={() => setWidth("640px")}>Dialog width (640px)</button>
+        <button onClick={() => setWidth("360px")}>Narrow (360px)</button>
+      </div>
+      <div style={{ width: width(), "max-width": "100%" }}>
+        <IcaUsageDialog dialog={{ close: () => undefined } as any} ui={fixtureUi} client={client as any} t={translateIcaUsage} />
+      </div>
+    </section>
+  )
+}
 
 type FixtureSession = { id: string; title: string; description: string }
 
@@ -208,6 +259,8 @@ function Fixture() {
           </div>
         </div>
       </section>
+
+      <IcaUsageFixture />
 
       <section id="fixture-project-groups">
         <h2>Collapsible Project Groups</h2>

@@ -3632,6 +3632,659 @@ var ProviderProxyService = class {
   }
 };
 
+// src/ibm-ica-usage/rpc.ts
+import { Rpc as Rpc5 } from "@opencode/plugin/rpc";
+var nullableNumber2 = { type: ["number", "null"] };
+var IcaUsageRpc = Rpc5.define({
+  id: "ibm-ica-usage",
+  events: {},
+  methods: {
+    get: {
+      input: {
+        type: "object",
+        properties: { mode: { type: "string", enum: ["cached", "open", "refresh"] } },
+        required: ["mode"],
+        additionalProperties: false
+      },
+      output: {
+        type: "object",
+        properties: {
+          providers: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                providerID: { type: "string" },
+                name: { type: "string" },
+                label: { type: "string" },
+                instance: { type: "string" },
+                host: { type: "string" },
+                status: {
+                  type: "string",
+                  enum: ["ok", "no_data", "not_connected", "unauthorized", "forbidden", "rate_limited", "server_error", "network_error", "invalid_response", "no_probe_model"]
+                },
+                keySpend: nullableNumber2,
+                observedAt: nullableNumber2,
+                observedVia: { anyOf: [{ type: "null" }, { type: "string", enum: ["request", "probe"] }] },
+                week: {
+                  type: "object",
+                  properties: {
+                    start: { type: "number" },
+                    nextReset: { type: "number" },
+                    used: nullableNumber2,
+                    baselineAt: nullableNumber2,
+                    basis: { type: "string", enum: ["carried", "reset", "unknown"] }
+                  },
+                  required: ["start", "nextReset", "used", "baselineAt", "basis"],
+                  additionalProperties: false
+                },
+                weeklyLimit: nullableNumber2,
+                freeModels: { type: "array", items: { type: "string" } },
+                stale: { type: "boolean" },
+                retryAfter: nullableNumber2,
+                notice: { anyOf: [{ type: "null" }, { type: "string", enum: ["probe_model_billed"] }] }
+              },
+              required: ["providerID", "name", "label", "instance", "host", "status", "keySpend", "observedAt", "observedVia", "week", "weeklyLimit", "freeModels", "stale", "retryAfter", "notice"],
+              additionalProperties: false
+            }
+          },
+          fetchedAt: { type: "number" }
+        },
+        required: ["providers", "fetchedAt"],
+        additionalProperties: false
+      }
+    }
+  }
+});
+
+// src/ibm-ica-usage/service.ts
+import { createHash as createHash5 } from "node:crypto";
+
+// src/ibm-ica-usage/week.ts
+var DAY_MS = 864e5;
+var WEEK_MS = 7 * DAY_MS;
+var APPROXIMATE_BASELINE_MS = 12 * 36e5;
+function weekStart(t) {
+  const date = new Date(t);
+  const sinceMonday = (date.getUTCDay() + 6) % 7;
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() - sinceMonday);
+}
+function emptyState(fingerprint2) {
+  return { fingerprint: fingerprint2, last: null, week: null, resetsWeekly: null, billedModels: [] };
+}
+function openWeek(state2, start) {
+  if (state2.resetsWeekly === true) return { start, baseline: 0, baselineAt: start, basis: "reset" };
+  const last = state2.last;
+  if (last && weekStart(last.at) === start - WEEK_MS) {
+    return { start, baseline: last.spend, baselineAt: last.at, basis: "carried" };
+  }
+  return { start, baseline: null, baselineAt: null, basis: "unknown" };
+}
+function applyObservation(current, fingerprint2, observation) {
+  let state2 = current && current.fingerprint === fingerprint2 ? current : emptyState(fingerprint2);
+  if (state2.last && observation.at < state2.last.at) return void 0;
+  state2 = { ...state2, billedModels: [...state2.billedModels] };
+  const start = weekStart(observation.at);
+  let week = state2.week && state2.week.start === start ? { ...state2.week } : openWeek(state2, start);
+  const dropped = week.baseline !== null ? observation.spend < week.baseline : state2.last !== null && weekStart(state2.last.at) < start && observation.spend < state2.last.spend;
+  if (dropped) {
+    state2.resetsWeekly = true;
+    week = { start, baseline: 0, baselineAt: start, basis: "reset" };
+  }
+  state2.week = week;
+  state2.last = { ...observation };
+  return state2;
+}
+function currentWeek(state2, now) {
+  const start = weekStart(now);
+  const nextReset = start + WEEK_MS;
+  const empty = { start, nextReset, used: null, baselineAt: null, basis: "unknown" };
+  if (!state2?.last) return empty;
+  let week = state2.week;
+  let spend = state2.last.spend;
+  if (!week || week.start !== start) {
+    week = openWeek(state2, start);
+    if (week.basis === "reset") spend = 0;
+  }
+  return {
+    start,
+    nextReset,
+    used: week.baseline === null ? null : Math.max(0, spend - week.baseline),
+    baselineAt: week.baselineAt,
+    basis: week.basis
+  };
+}
+function finite(value) {
+  return typeof value === "number" && Number.isFinite(value);
+}
+function parseProviderState(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const item = value;
+  if (typeof item.fingerprint !== "string" || !/^[0-9a-f]{16}$/.test(item.fingerprint)) return null;
+  let last = null;
+  if (item.last !== null && item.last !== void 0) {
+    const raw = item.last;
+    if (!raw || typeof raw !== "object" || !finite(raw.at) || !finite(raw.spend) || raw.spend < 0 || raw.via !== "request" && raw.via !== "probe") return null;
+    last = { at: raw.at, spend: raw.spend, via: raw.via };
+  }
+  let week = null;
+  if (item.week !== null && item.week !== void 0) {
+    const raw = item.week;
+    if (!raw || typeof raw !== "object" || !finite(raw.start) || weekStart(raw.start) !== raw.start) return null;
+    if (!(raw.baseline === null || finite(raw.baseline) && raw.baseline >= 0)) return null;
+    if (!(raw.baselineAt === null || finite(raw.baselineAt))) return null;
+    if (raw.basis !== "carried" && raw.basis !== "reset" && raw.basis !== "unknown") return null;
+    week = { start: raw.start, baseline: raw.baseline, baselineAt: raw.baselineAt, basis: raw.basis };
+  }
+  const billedModels = Array.isArray(item.billedModels) ? item.billedModels.filter((model) => typeof model === "string" && model.length <= 200).slice(0, 50) : [];
+  return { fingerprint: item.fingerprint, last, week, resetsWeekly: item.resetsWeekly === true ? true : null, billedModels };
+}
+
+// src/ibm-ica-usage/service.ts
+var STATE_KEY = "ibm-ica-usage/state";
+var MODELS_KEY = "ibm-ica-usage/models";
+var SPEND_HEADER = "x-litellm-key-spend";
+var PREFERRED_PROBE_MODEL = "ibm/granite-4-h-small";
+var PROBE_INTERVAL_MS = 3e4;
+var OPEN_MAX_AGE_MS = 30 * 6e4;
+var MODEL_CACHE_MS = 6 * 36e5;
+var PERSIST_INTERVAL_MS = 3e4;
+var PROBE_TIMEOUT_MS = 2e4;
+var DISCOVERY_CACHE_MS = 6e4;
+var MAX_RETRY_AFTER_MS = 36e5;
+var GLOBAL_HOST = "api.servicesessentials.ibm.com";
+var REGION_HOST = /^api\.([a-z0-9-]+)\.ica\.ibm\.com$/;
+function parseSpend(value) {
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  if (!/^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(text)) return null;
+  const parsed = Number(text);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+function fingerprint(key) {
+  return createHash5("sha256").update(key).digest("hex").slice(0, 16);
+}
+function icaInstance(host) {
+  if (host === GLOBAL_HOST) return "Global";
+  const match = REGION_HOST.exec(host);
+  return match ? match[1].toUpperCase() : void 0;
+}
+function icaEndpoint(settings) {
+  const baseURL = configuredBaseURL(settings);
+  if (!baseURL) return void 0;
+  const url = new URL(baseURL);
+  if (url.port) return void 0;
+  const instance = icaInstance(url.hostname);
+  return instance ? { baseURL, host: url.hostname, instance } : void 0;
+}
+function shortLabels(names) {
+  if (names.length < 2) return [...names];
+  let prefix = names[0];
+  for (const name of names.slice(1)) {
+    let index = 0;
+    while (index < prefix.length && index < name.length && prefix[index] === name[index]) index++;
+    prefix = prefix.slice(0, index);
+  }
+  const boundary = prefix.lastIndexOf(" ");
+  prefix = boundary >= 0 ? prefix.slice(0, boundary + 1) : "";
+  return names.map((name) => name.slice(prefix.length).trim() || name);
+}
+function parseIcaUsageOptions(raw) {
+  const root = raw && typeof raw === "object" && !Array.isArray(raw) ? raw.icaUsage : void 0;
+  if (!root || typeof root !== "object" || Array.isArray(root)) return {};
+  const record2 = root;
+  const options = {};
+  if (Array.isArray(record2.providers)) {
+    options.providers = [...new Set(record2.providers.filter((id) => typeof id === "string" && id.length > 0))];
+  }
+  const valid = (value) => typeof value === "number" && Number.isFinite(value) && value > 0;
+  if (valid(record2.weeklyLimit)) options.weeklyLimit = record2.weeklyLimit;
+  else if (record2.weeklyLimit && typeof record2.weeklyLimit === "object" && !Array.isArray(record2.weeklyLimit)) {
+    const limits = {};
+    for (const [id, value] of Object.entries(record2.weeklyLimit)) if (valid(value)) limits[id] = value;
+    options.weeklyLimit = limits;
+  }
+  return options;
+}
+function cost(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+function parseModelInfo(info) {
+  const entries = info && typeof info === "object" && Array.isArray(info.data) ? info.data : [];
+  const byName = /* @__PURE__ */ new Map();
+  for (const entry of entries) {
+    if (!entry || typeof entry !== "object") continue;
+    const name = entry.model_name;
+    if (typeof name !== "string" || !name || name.length > 200) continue;
+    const modelInfo = entry.model_info;
+    const meta = modelInfo && typeof modelInfo === "object" ? modelInfo : {};
+    const free = cost(meta.input_cost_per_token) === 0 && cost(meta.output_cost_per_token) === 0;
+    const icaName = typeof meta.x_ica_name === "string" && meta.x_ica_name.trim() && meta.x_ica_name.length <= 200 ? meta.x_ica_name.trim() : null;
+    const mode = typeof meta.mode === "string" && meta.mode.length <= 40 ? meta.mode : null;
+    const existing = byName.get(name);
+    if (existing) {
+      existing.free = existing.free && free;
+      existing.icaName ??= icaName;
+      existing.mode ??= mode;
+    } else {
+      byName.set(name, { name, icaName, mode, free });
+    }
+  }
+  return [...byName.values()];
+}
+function parseModelList(models) {
+  const list = models && typeof models === "object" && Array.isArray(models.data) ? models.data : [];
+  const ids = /* @__PURE__ */ new Set();
+  for (const item of list) {
+    const id = item && typeof item === "object" ? item.id : void 0;
+    if (typeof id === "string" && id && id.length <= 200) ids.add(id);
+  }
+  return [...ids];
+}
+function chooseProbeModel(catalog, billed) {
+  if (!catalog) return billed.includes(PREFERRED_PROBE_MODEL) ? void 0 : PREFERRED_PROBE_MODEL;
+  const available = new Set(catalog.available);
+  const usable = (model) => !!model && model.free && available.has(model.name) && !billed.includes(model.name);
+  const preferred = catalog.models.find((model) => model.name === PREFERRED_PROBE_MODEL);
+  if (usable(preferred) && (preferred.mode === "chat" || preferred.mode === null)) return PREFERRED_PROBE_MODEL;
+  return catalog.models.find((model) => usable(model) && model.mode === "chat")?.name;
+}
+function bearer(headers) {
+  try {
+    const value = headers?.get("authorization");
+    const match = typeof value === "string" ? /^Bearer\s+(\S+)\s*$/i.exec(value) : null;
+    return match ? match[1] : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function retryAfterMs(value, now) {
+  if (!value) return null;
+  const seconds = Number(value);
+  const at = Number.isFinite(seconds) && seconds >= 0 ? now + seconds * 1e3 : Date.parse(value);
+  return Number.isFinite(at) ? Math.min(Math.max(at, now), now + MAX_RETRY_AFTER_MS) : null;
+}
+async function discard(response) {
+  try {
+    await response.arrayBuffer();
+  } catch {
+  }
+}
+var IcaUsageService = class {
+  ctx;
+  options;
+  fetcher;
+  now;
+  states = /* @__PURE__ */ new Map();
+  catalogs = /* @__PURE__ */ new Map();
+  runtime = /* @__PURE__ */ new Map();
+  loaded;
+  discovered;
+  discovering;
+  dirty = false;
+  lastPersist = 0;
+  persistTimer;
+  persisting = Promise.resolve();
+  pending = /* @__PURE__ */ new Set();
+  registration;
+  disposed = false;
+  constructor(ctx, options = {}, deps = {}) {
+    this.ctx = ctx;
+    this.options = options;
+    this.fetcher = deps.fetcher ?? fetch;
+    this.now = deps.now ?? Date.now;
+  }
+  async setup() {
+    try {
+      this.registration = await this.ctx.session?.hook("http.response", (event) => this.onResponse(event));
+    } catch {
+    }
+    return () => this.dispose();
+  }
+  async dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    await this.registration?.dispose().catch(() => {
+    });
+    this.registration = void 0;
+    await this.idle();
+    if (this.persistTimer) clearTimeout(this.persistTimer);
+    this.persistTimer = void 0;
+    await this.flush();
+  }
+  /** Resolves when all detached observations have been processed. */
+  async idle() {
+    while (this.pending.size > 0) await Promise.allSettled([...this.pending]);
+  }
+  /** Observational only: reads one response header and never touches the body. */
+  onResponse(event) {
+    try {
+      const providerID = event?.model?.providerID;
+      if (typeof providerID !== "string" || this.disposed) return;
+      if (this.discovered && !this.discovered.providers.some((item) => item.id === providerID)) return;
+      const spend = parseSpend(event.response?.headers?.get(SPEND_HEADER));
+      if (spend === null) return;
+      const token = bearer(event.request?.headers);
+      const requestFingerprint = token ? fingerprint(token) : void 0;
+      const at = this.now();
+      const task = this.observeRequest(providerID, spend, at, requestFingerprint).catch(() => {
+      });
+      this.pending.add(task);
+      void task.finally(() => this.pending.delete(task));
+    } catch {
+    }
+  }
+  async observeRequest(providerID, spend, at, requestFingerprint) {
+    const provider = (await this.providers()).find((item) => item.id === providerID);
+    if (!provider) return;
+    const credential = await this.credential(provider);
+    if (!credential) return;
+    if (requestFingerprint && requestFingerprint !== credential.fingerprint) return;
+    await this.load();
+    this.record(provider, credential.fingerprint, { at, spend, via: "request" });
+  }
+  async get(input) {
+    const mode = input?.mode === "refresh" || input?.mode === "open" ? input.mode : "cached";
+    const providers = await this.providers(true);
+    await this.load();
+    const results = await Promise.allSettled(providers.map((provider) => this.getProvider(provider, mode)));
+    return {
+      providers: results.map((result, index) => result.status === "fulfilled" ? result.value : this.failed(providers[index])),
+      fetchedAt: this.now()
+    };
+  }
+  failed(provider) {
+    return this.snapshot(provider, this.state(provider.id), "network_error", null);
+  }
+  run(id) {
+    let runtime = this.runtime.get(id);
+    if (!runtime) {
+      runtime = { status: this.states.get(id)?.last ? "ok" : "no_data", lastProbeAt: null, retryAfter: null, notice: null, initialProbe: false };
+      this.runtime.set(id, runtime);
+    }
+    return runtime;
+  }
+  state(id) {
+    return this.states.get(id) ?? null;
+  }
+  async getProvider(provider, mode) {
+    const credential = await this.credential(provider);
+    if (!credential) return this.snapshot(provider, null, "not_connected", null);
+    const current = this.state(provider.id);
+    if (current && current.fingerprint !== credential.fingerprint) {
+      this.states.set(provider.id, emptyState(credential.fingerprint));
+      this.runtime.delete(provider.id);
+      this.markDirty();
+    }
+    const runtime = this.run(provider.id);
+    const state2 = this.state(provider.id);
+    const now = this.now();
+    if (runtime.inFlight) {
+      await runtime.inFlight;
+    } else {
+      const shouldProbe = mode === "refresh" || mode === "open" && (!state2?.last || now - state2.last.at > OPEN_MAX_AGE_MS) || mode === "cached" && !state2?.last && !runtime.initialProbe;
+      if (shouldProbe) {
+        const blockedUntil = Math.max(runtime.retryAfter ?? 0, runtime.lastProbeAt !== null ? runtime.lastProbeAt + PROBE_INTERVAL_MS : 0);
+        if (now < blockedUntil) {
+          return this.snapshot(provider, this.state(provider.id), runtime.status, mode === "cached" ? null : blockedUntil);
+        }
+        runtime.initialProbe = true;
+        runtime.lastProbeAt = now;
+        const pending = this.probe(provider, credential, runtime);
+        runtime.inFlight = pending;
+        try {
+          await pending;
+        } finally {
+          if (runtime.inFlight === pending) runtime.inFlight = void 0;
+        }
+      }
+    }
+    const latest = await this.credential(provider);
+    if (!latest) return this.snapshot(provider, null, "not_connected", null);
+    if (latest.fingerprint !== credential.fingerprint) return this.snapshot(provider, null, "no_data", null);
+    const retry = runtime.retryAfter !== null && runtime.retryAfter > this.now() ? runtime.retryAfter : null;
+    return this.snapshot(provider, this.state(provider.id), runtime.status, retry);
+  }
+  snapshot(provider, state2, status, retryAfter) {
+    const runtime = this.runtime.get(provider.id);
+    const limit = typeof this.options.weeklyLimit === "number" ? this.options.weeklyLimit : this.options.weeklyLimit?.[provider.id] ?? null;
+    const catalog = this.catalogs.get(provider.id);
+    const last = state2?.last ?? null;
+    return {
+      providerID: provider.id,
+      name: provider.name,
+      label: provider.label,
+      instance: provider.instance,
+      host: provider.host,
+      status,
+      keySpend: last?.spend ?? null,
+      observedAt: last?.at ?? null,
+      observedVia: last?.via ?? null,
+      week: currentWeek(state2, this.now()),
+      weeklyLimit: limit,
+      freeModels: catalog ? catalog.models.filter((model) => model.free).map((model) => model.icaName ?? model.name) : [],
+      stale: last !== null && status !== "ok",
+      retryAfter,
+      notice: status === "not_connected" ? null : runtime?.notice ?? null
+    };
+  }
+  record(provider, keyFingerprint, observation) {
+    const next = applyObservation(this.state(provider.id), keyFingerprint, observation);
+    if (!next) return;
+    const previous = this.state(provider.id);
+    if (previous && previous.fingerprint !== keyFingerprint) this.runtime.delete(provider.id);
+    this.states.set(provider.id, next);
+    this.run(provider.id).status = "ok";
+    this.markDirty();
+  }
+  async probe(provider, credential, runtime) {
+    const at = this.now();
+    let catalog = this.catalogs.get(provider.id) ?? null;
+    if (!catalog || at - catalog.at > MODEL_CACHE_MS) {
+      catalog = await this.fetchCatalog(provider, credential.key) ?? catalog;
+    }
+    const billed = this.state(provider.id)?.fingerprint === credential.fingerprint ? this.state(provider.id).billedModels : [];
+    const model = chooseProbeModel(catalog, billed);
+    if (!model) {
+      runtime.status = "no_probe_model";
+      return;
+    }
+    let response;
+    try {
+      response = await this.fetcher(`${provider.baseURL}/chat/completions`, {
+        method: "POST",
+        redirect: "error",
+        signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+        headers: { Authorization: `Bearer ${credential.key}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ model, messages: [{ role: "user", content: "hi" }], max_tokens: 1 })
+      });
+    } catch {
+      runtime.status = "network_error";
+      return;
+    }
+    try {
+      const status = response.status;
+      if (status === 401) {
+        runtime.status = "unauthorized";
+        return;
+      }
+      if (status === 403) {
+        runtime.status = "forbidden";
+        return;
+      }
+      if (status === 429) {
+        runtime.status = "rate_limited";
+        runtime.retryAfter = retryAfterMs(response.headers.get("retry-after"), this.now()) ?? this.now() + PROBE_INTERVAL_MS;
+        return;
+      }
+      if (status >= 500) {
+        runtime.status = "server_error";
+        return;
+      }
+      if (status < 200 || status >= 300) {
+        runtime.status = "invalid_response";
+        return;
+      }
+      const spend = parseSpend(response.headers.get(SPEND_HEADER));
+      const charged = parseSpend(response.headers.get("x-litellm-response-cost-original") ?? response.headers.get("x-litellm-response-cost"));
+      if (charged !== null && charged > 0) {
+        const state2 = this.state(provider.id);
+        if (state2 && state2.fingerprint === credential.fingerprint && !state2.billedModels.includes(model)) {
+          state2.billedModels.push(model);
+        } else if (!state2 || state2.fingerprint !== credential.fingerprint) {
+          this.states.set(provider.id, { ...emptyState(credential.fingerprint), billedModels: [model] });
+        }
+        runtime.notice = "probe_model_billed";
+        this.markDirty();
+      }
+      if (spend === null) {
+        runtime.status = "invalid_response";
+        return;
+      }
+      this.record(provider, credential.fingerprint, { at: this.now(), spend, via: "probe" });
+      runtime.status = "ok";
+    } finally {
+      await discard(response);
+    }
+  }
+  async fetchCatalog(provider, key) {
+    const request3 = async (path) => {
+      const response = await this.fetcher(`${provider.baseURL}${path}`, {
+        method: "GET",
+        redirect: "error",
+        signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+        headers: { Authorization: `Bearer ${key}`, Accept: "application/json" }
+      });
+      if (!response.ok) {
+        await discard(response);
+        throw new Error("catalog unavailable");
+      }
+      return response.json();
+    };
+    try {
+      const [info, models] = await Promise.all([request3("/model/info"), request3("/models")]);
+      const parsed = parseModelInfo(info);
+      if (parsed.length === 0) return null;
+      const catalog = { at: this.now(), models: parsed, available: parseModelList(models) };
+      this.catalogs.set(provider.id, catalog);
+      this.markDirty();
+      return catalog;
+    } catch {
+      return null;
+    }
+  }
+  async credential(provider) {
+    try {
+      const connection = await this.ctx.integration.connection.active(provider.integrationID);
+      if (!connection) return void 0;
+      const credential = await this.ctx.integration.connection.resolve(connection);
+      if (!credential || credential.type !== "key" || typeof credential.key !== "string" || !credential.key) return void 0;
+      return { key: credential.key, fingerprint: fingerprint(credential.key) };
+    } catch {
+      return void 0;
+    }
+  }
+  async providers(refresh = false) {
+    if (!refresh && this.discovered && this.now() - this.discovered.at < DISCOVERY_CACHE_MS) return this.discovered.providers;
+    if (this.discovering) return this.discovering;
+    const task = this.discover().finally(() => {
+      this.discovering = void 0;
+    });
+    this.discovering = task;
+    return task;
+  }
+  async discover() {
+    let list = [];
+    try {
+      const result = await this.ctx.provider.list();
+      list = Array.isArray(result?.data) ? result.data : [];
+    } catch {
+      return this.discovered?.providers ?? [];
+    }
+    const found = [];
+    for (const item of list) {
+      if (!item || typeof item.id !== "string") continue;
+      const endpoint = icaEndpoint(item.settings);
+      if (!endpoint) continue;
+      const name = typeof item.name === "string" && item.name.trim() ? item.name.trim() : item.id;
+      const integrationID = typeof item.integrationID === "string" && item.integrationID ? item.integrationID : item.id;
+      found.push({ id: item.id, name, integrationID, ...endpoint });
+    }
+    const ordered = this.options.providers ? this.options.providers.map((id) => found.find((item) => item.id === id)).filter((item) => !!item) : found;
+    const labels = shortLabels(ordered.map((item) => item.name));
+    const providers = ordered.map((item, index) => ({ ...item, label: labels[index] }));
+    this.discovered = { at: this.now(), providers };
+    return providers;
+  }
+  load() {
+    this.loaded ??= (async () => {
+      try {
+        const raw = await this.ctx.storage.get(STATE_KEY);
+        const providers = raw && typeof raw === "object" && !Array.isArray(raw) ? raw.providers : void 0;
+        if (providers && typeof providers === "object") {
+          for (const [id, value] of Object.entries(providers)) {
+            const state2 = parseProviderState(value);
+            if (state2 && !this.states.has(id)) this.states.set(id, state2);
+          }
+        }
+      } catch {
+      }
+      try {
+        const raw = await this.ctx.storage.get(MODELS_KEY);
+        const providers = raw && typeof raw === "object" && !Array.isArray(raw) ? raw.providers : void 0;
+        if (providers && typeof providers === "object") {
+          for (const [id, value] of Object.entries(providers)) {
+            if (!value || typeof value.at !== "number" || !Array.isArray(value.models) || !Array.isArray(value.available) || this.catalogs.has(id)) continue;
+            const models = value.models.filter((model) => model && typeof model.name === "string" && typeof model.free === "boolean").map((model) => ({
+              name: model.name,
+              icaName: typeof model.icaName === "string" ? model.icaName : null,
+              mode: typeof model.mode === "string" ? model.mode : null,
+              free: model.free
+            }));
+            const available = value.available.filter((name) => typeof name === "string");
+            this.catalogs.set(id, { at: value.at, models, available });
+          }
+        }
+      } catch {
+      }
+    })();
+    return this.loaded;
+  }
+  markDirty() {
+    this.dirty = true;
+    if (this.disposed || this.persistTimer) return;
+    const wait = Math.max(0, this.lastPersist + PERSIST_INTERVAL_MS - this.now());
+    if (wait === 0) {
+      void this.flush();
+      return;
+    }
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = void 0;
+      void this.flush();
+    }, wait);
+    this.persistTimer?.unref?.();
+  }
+  /** Persist state now if anything changed. Keys never reach storage; only fingerprints do. */
+  flush() {
+    this.persisting = this.persisting.then(async () => {
+      if (!this.dirty) return;
+      this.dirty = false;
+      this.lastPersist = this.now();
+      const providers = {};
+      for (const [id, state2] of this.states) providers[id] = state2;
+      const models = {};
+      for (const [id, catalog] of this.catalogs) models[id] = catalog;
+      try {
+        await this.ctx.storage.set(STATE_KEY, JSON.parse(JSON.stringify({ version: 1, providers })));
+        await this.ctx.storage.set(MODELS_KEY, JSON.parse(JSON.stringify({ version: 1, providers: models })));
+      } catch {
+        this.dirty = true;
+      }
+    });
+    return this.persisting;
+  }
+};
+
 // src/index.ts
 var index_default = Plugin2.define({
   id: github_copilot_fusion_default.id,
@@ -3639,6 +4292,11 @@ var index_default = Plugin2.define({
     const usage = new UsageService(ctx.integration);
     await ctx.rpc.register(UsageRpc, {
       get: async (input) => usage.get(input)
+    });
+    const icaUsage = new IcaUsageService(ctx, parseIcaUsageOptions(ctx.options));
+    const teardownIcaUsage = await icaUsage.setup();
+    await ctx.rpc.register(IcaUsageRpc, {
+      get: async (input) => icaUsage.get(input)
     });
     const diagnostics = new RequestDiagnosticsService(ctx);
     const teardownHooks = await diagnostics.setupHooks();
@@ -3667,6 +4325,7 @@ var index_default = Plugin2.define({
     const fusionTeardown = await createFusionPlugin(() => providerProxy.blocksFusionDirect()).setup(ctx);
     return async () => {
       await teardownHooks?.();
+      await teardownIcaUsage();
       await teardownProviderProxy();
       await teardownProviders?.();
       await teardownAuth?.();
