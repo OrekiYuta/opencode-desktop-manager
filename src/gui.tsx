@@ -32,6 +32,11 @@ import {
 import { UsageRpc, type UsageResult } from "./github-copilot-usage/rpc"
 import { formatUsageDate, isCreditQuota, usedPercentage } from "./github-copilot-usage/view"
 import usageCss from "./github-copilot-usage/usage.css?inline"
+import { IcaUsageRpc, type IcaUsageResult } from "./ibm-ica-usage/rpc"
+import { IcaUsageDialog } from "./ibm-ica-usage/dialog"
+import { usageSummary as icaUsageSummary } from "./ibm-ica-usage/view"
+import icaUsageCss from "./ibm-ica-usage/usage.css?inline"
+import { icaUsageEn } from "./ibm-ica-usage/i18n"
 import rightPhraseCss from "./right-phrase/right-phrase.css?inline"
 import { setupRightPhrase } from "./right-phrase/index"
 import { DiagnosticsPanel } from "./request-diagnostics/panel"
@@ -95,6 +100,7 @@ const definition = Plugin.define({
       "usage.error.response": "GitHub returned an unexpected response. Usage is unavailable.",
       "usage.error.rateLimited": "Refresh is temporarily limited. Try again shortly.",
       "usage.error.generic": "Could not load Copilot usage. Try again.",
+      ...icaUsageEn,
       "command.testEnabledModels": "Test Enabled Models",
       "toast.pinned": "Session favorited",
       "toast.unpinned": "Session removed from favorites",
@@ -192,6 +198,7 @@ const definition = Plugin.define({
     ctx.add(Style, favoritesCss)
     ctx.add(Style, modelTesterCss)
     ctx.add(Style, usageCss)
+    ctx.add(Style, icaUsageCss)
     ctx.add(Style, rightPhraseCss)
     ctx.add(Style, diagnosticsCss)
     ctx.add(Style, workbuddyCss)
@@ -590,6 +597,73 @@ const definition = Plugin.define({
       return "WorkBuddy Usage"
     })
 
+    const [icaUsageOpen, setIcaUsageOpen] = createSignal(false)
+    const [cachedIcaUsage, setCachedIcaUsage] = createSignal<IcaUsageResult>()
+    let icaUsageDialog: DialogHandle | undefined
+
+    // Reads the server cache only; it does not send gateway requests once a value is known.
+    async function backgroundPollIcaUsage() {
+      try {
+        const res = await ctx.client.rpc(IcaUsageRpc).get({ mode: "cached" }, { signal: ctx.signal })
+        setCachedIcaUsage(res as IcaUsageResult)
+      } catch {
+        // Silent failure for background metric lookup
+      }
+    }
+    void backgroundPollIcaUsage()
+    const icaPollInterval = setInterval(() => void backgroundPollIcaUsage(), 60_000)
+    onCleanup(() => clearInterval(icaPollInterval))
+
+    function openIcaUsage() {
+      if (icaUsageOpen()) return
+      setIcaUsageOpen(true)
+      icaUsageDialog = ctx.dialogs.open((dialog) => {
+        onCleanup(() => {
+          icaUsageDialog = undefined
+          setIcaUsageOpen(false)
+        })
+        return (
+          <IcaUsageDialog
+            dialog={dialog}
+            ui={ctx.ui}
+            client={ctx.client}
+            t={(key, params) => ctx.t(key as any, params as any)}
+            initialResult={cachedIcaUsage()}
+            onResultChange={setCachedIcaUsage}
+          />
+        )
+      })
+    }
+
+    ctx.add(Command, () => ({
+      id: "open-ibm-ica-usage",
+      title: ctx.t("icaUsage.open"),
+      group: ctx.t("icaUsage.title"),
+      run: openIcaUsage,
+    }))
+
+    const icaUsageTitlebarLabel = createMemo(() => {
+      const summary = icaUsageSummary(cachedIcaUsage()?.providers ?? [])
+      return summary ? `${ctx.t("icaUsage.title")} (${summary})` : ctx.t("icaUsage.title")
+    })
+
+    const icaUsageTitlebarTitle = createMemo(() => {
+      const detail = (cachedIcaUsage()?.providers ?? []).map((usage) => `${usage.label} ${icaUsageSummary([usage]) ?? "–"}`).join(" / ")
+      return `opencode-desktop-manager: ${ctx.t("icaUsage.open")}${detail ? ` (${detail})` : ""}`
+    })
+
+    ctx.add(TitlebarItem, (): TitlebarItem => ({
+      id: "ibm-ica-usage",
+      label: icaUsageTitlebarLabel(),
+      title: icaUsageTitlebarTitle(),
+      icon: "status",
+      pressed: icaUsageOpen(),
+      run: () => {
+        if (icaUsageOpen()) icaUsageDialog?.close()
+        else openIcaUsage()
+      },
+    }))
+
     const [usageOpen, setUsageOpen] = createSignal(false)
     const [cachedUsageResult, setCachedUsageResult] = createSignal<UsageResult>()
     let usageDialog: DialogHandle | undefined
@@ -648,7 +722,7 @@ const definition = Plugin.define({
       },
     }))
 
-    // Registered after GitHub Copilot Usage so it sits last in the titlebar.
+    // Registered after the usage items so it sits last in the titlebar.
     ctx.add(TitlebarItem, (): TitlebarItem => ({
       id: "workbuddy-usage",
       label: workbuddyUsageTitlebarLabel(),

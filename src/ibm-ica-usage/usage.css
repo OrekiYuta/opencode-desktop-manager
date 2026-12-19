@@ -1,0 +1,174 @@
+/* Scoped to the ICA usage dialog; inherit the host's colors and typography. */
+[data-component="dialog-v2"][data-size="x-large"]:has(.odm-ica-usage) {
+  align-items: center;
+}
+
+[data-component="dialog-v2"][data-size="x-large"]:has(.odm-ica-usage) > [data-slot="dialog-container"] {
+  width: max(70vw, min(640px, calc(100vw - 32px)));
+  height: max(70vh, min(480px, calc(100vh - 32px)));
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  margin-top: 0;
+}
+
+[data-component="dialog-v2"][data-size="x-large"]:has(.odm-ica-usage) > [data-slot="dialog-container"] > [data-slot="dialog-content"] {
+  min-height: 0;
+  overflow: auto;
+}
+
+.odm-ica-usage {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.odm-ica-usage-top {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.odm-ica-usage-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+.odm-ica-usage-column {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border-base, #dce1e7);
+  border-radius: 8px;
+}
+
+.odm-ica-usage-head {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.odm-ica-usage-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.odm-ica-usage-muted {
+  color: var(--text-weak, #808b99);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.odm-ica-usage-hero {
+  display: grid;
+  gap: 6px;
+}
+
+.odm-ica-usage-number {
+  font-size: 28px;
+  line-height: 1.15;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.odm-ica-usage-limit {
+  color: var(--text-weak, #808b99);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.odm-ica-usage-hero-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.odm-ica-usage-bar {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: var(--surface-raised-base-hover, rgba(127, 127, 127, 0.18));
+}
+
+.odm-ica-usage-bar-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--icon-interactive-base, #608dd9);
+  transition: width 0.3s ease;
+}
+
+.odm-ica-usage-bar-warn .odm-ica-usage-bar-fill {
+  background: var(--icon-warning-base, #d69a1f);
+}
+
+.odm-ica-usage-bar-over .odm-ica-usage-bar-fill {
+  background: var(--icon-critical-base, #d24545);
+}
+
+.odm-ica-usage-models {
+  display: grid;
+  gap: 8px;
+}
+
+.odm-ica-usage-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.odm-ica-usage-chips > li {
+  padding: 2px 8px;
+  border: 1px solid var(--border-base, #dce1e7);
+  border-radius: 9999px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.odm-ica-usage-rows {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-base, #dce1e7);
+}
+
+.odm-ica-usage-rows > div {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+
+.odm-ica-usage-rows dt {
+  color: var(--text-weak, #808b99);
+  font-size: 12px;
+}
+
+.odm-ica-usage-rows dd {
+  margin: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.odm-ica-usage-status {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-base, #dce1e7);
+  border-radius: 6px;
+  background: var(--surface-raised-base, rgba(127, 127, 127, 0.06));
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.odm-ica-usage-error {
+  color: var(--text-on-critical-base, var(--text-critical, #d24545));
+}
