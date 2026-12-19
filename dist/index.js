@@ -3667,6 +3667,9 @@ function errorMessage(error, depth = 0) {
 function isFreeUsageLimitError(error) {
   return /free usage limit/i.test(errorMessage(error) ?? "");
 }
+function safeGenerationError(error) {
+  return (errorMessage(error) || "Model request failed").replace(/\b(Bearer|Basic)\s+[^\s,;"']+/gi, "$1 [redacted]").replace(/\b((?:api[-_ ]?key|access[-_ ]?token|refresh[-_ ]?token|token|authorization|password|secret)["']?\s*[=:]\s*["']?)[^\s,;"'}]+/gi, "$1[redacted]").replace(/\b(sk|key|token)-[a-z0-9_-]{8,}/gi, "[redacted]").replace(/https?:\/\/[^\s"']+/gi, "[url redacted]").slice(0, 500);
+}
 
 // src/generation/jobs.ts
 var JOB_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -3876,6 +3879,142 @@ async function setupRightPhraseRpc(ctx, requiresSession) {
   return jobs.dispose;
 }
 
+// src/model-availability-tester/rpc.ts
+import { Rpc as Rpc6 } from "@opencode/plugin/rpc";
+
+// src/model-availability-tester/tester.ts
+var PROMPT = "1+1=? Answer with only the number.";
+function requireText(response) {
+  if (typeof response?.text !== "string" || !response.text.trim()) throw new Error("Generation returned no text");
+}
+async function cleanSession(session, sessionID, interrupt) {
+  if (interrupt && session.interrupt) {
+    const signal2 = AbortSignal.timeout(2e3);
+    await withAbort(() => session.interrupt({ sessionID }, { signal: signal2 }), signal2).catch(() => {
+    });
+  }
+  const signal = AbortSignal.timeout(3e3);
+  await withAbort(() => session.remove({ sessionID }, { signal }), signal);
+}
+async function testSingleModel(client, model2, options) {
+  const started = performance.now();
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? 45e3);
+  const signal = AbortSignal.any([options.signal, timeout]);
+  const ref = { id: model2.id, providerID: model2.providerID };
+  let sessionID;
+  let generationStarted = false;
+  let failed = false;
+  function result(status, error) {
+    return { status, latency: Math.max(1, Math.round(performance.now() - started)), testedAt: Date.now(), ...error ? { error } : {} };
+  }
+  async function generateInSession() {
+    const creation = client.session.create({ title: `Model test: ${model2.name}`, model: ref }, { signal: AbortSignal.timeout(25e3) }).then(async ({ id: id2 }) => {
+      if (!id2) throw new Error("Temporary session creation returned no ID");
+      if (signal.aborted) {
+        await cleanSession(client.session, id2, false).catch(() => {
+        });
+        return;
+      }
+      sessionID = id2;
+    });
+    await withAbort(() => creation, signal);
+    const id = sessionID;
+    if (!id) signal.throwIfAborted();
+    if (!id) throw new Error("Temporary session unavailable");
+    const response = await withAbort(() => {
+      generationStarted = true;
+      return client.session.generate({ sessionID: id, prompt: PROMPT }, { signal });
+    }, signal);
+    requireText(response);
+  }
+  let outcome;
+  try {
+    signal.throwIfAborted();
+    if (options.useSession || /^workbuddy-\d+$/i.test(model2.providerID)) {
+      await generateInSession();
+    } else {
+      try {
+        requireText(await withAbort(() => client.experimental.generate.text({ prompt: PROMPT, model: ref }, { signal }), signal));
+      } catch (error) {
+        if (signal.aborted || !isFreeUsageLimitError(error)) throw error;
+        await generateInSession();
+      }
+    }
+    outcome = result("success");
+  } catch (error) {
+    failed = true;
+    outcome = options.signal.aborted ? result("cancelled") : result("error", timeout.aborted ? "Model request timed out" : safeGenerationError(error));
+  }
+  if (sessionID) {
+    try {
+      await cleanSession(client.session, sessionID, generationStarted && failed);
+    } catch {
+      return { ...outcome, status: "error", error: "Temporary model test session could not be removed" };
+    }
+  }
+  return outcome;
+}
+
+// src/model-availability-tester/rpc.ts
+var identifier = { type: "string", minLength: 1, maxLength: 256 };
+var job2 = { type: "string", minLength: 36, maxLength: 36 };
+var ModelTesterRpc = Rpc6.define({
+  id: "model-availability-tester",
+  events: {},
+  methods: {
+    list: {
+      input: { type: "object", properties: {}, additionalProperties: false },
+      output: { type: "array", items: {
+        type: "object",
+        properties: { id: identifier, providerID: identifier, name: { type: "string" } },
+        required: ["id", "providerID", "name"],
+        additionalProperties: false
+      } }
+    },
+    probe: {
+      input: {
+        type: "object",
+        properties: { job: job2, providerID: identifier, modelID: identifier },
+        required: ["job", "providerID", "modelID"],
+        additionalProperties: false
+      },
+      output: { type: "object", properties: {
+        status: { enum: ["success", "error", "cancelled", "busy"] },
+        latency: { type: "number" },
+        testedAt: { type: "number" },
+        error: { type: "string" }
+      }, required: ["status"], additionalProperties: false }
+    },
+    cancel: {
+      input: { type: "object", properties: { job: job2 }, required: ["job"], additionalProperties: false },
+      output: { type: "object", properties: { cancelled: { type: "boolean" } }, required: ["cancelled"], additionalProperties: false }
+    }
+  }
+});
+async function setupModelTesterRpc(ctx, requiresSession) {
+  const jobs = generationJobs(3);
+  const list = async () => (await ctx.model.list({ types: ["chat"] })).data.filter((model2) => model2.enabled === true).map(({ id, providerID, name }) => ({ id, providerID, name }));
+  await ctx.rpc.register(ModelTesterRpc, {
+    list,
+    async probe(input, call) {
+      const { job: id, providerID, modelID } = input;
+      try {
+        const run = await jobs.run(id, call.signal, async (signal) => {
+          const model2 = (await list()).find((item) => item.providerID === providerID && item.id === modelID);
+          if (!model2) return { status: "error", error: "This chat model is not enabled", testedAt: Date.now() };
+          const useSession = await requiresSession(providerID);
+          return testSingleModel(ctx, model2, { signal, useSession });
+        });
+        return run.status === "ok" ? run.value : run;
+      } catch {
+        return { status: "error", error: "Could not prepare the model test", testedAt: Date.now() };
+      }
+    },
+    cancel: async (input) => ({ cancelled: jobs.cancel(input.job) })
+  });
+  return jobs.dispose;
+}
+
 // src/index.ts
 var index_default = Plugin2.define({
   id: github_copilot_fusion_default.id,
@@ -3910,9 +4049,11 @@ var index_default = Plugin2.define({
     });
     const requiresSession = (providerID) => providerProxy.requiresSession(providerID);
     const teardownRightPhrase = await setupRightPhraseRpc(ctx, requiresSession);
+    const teardownModelTester = await setupModelTesterRpc(ctx, requiresSession);
     const fusionTeardown = await createFusionPlugin(() => providerProxy.blocksFusionDirect()).setup(ctx);
     return async () => {
       teardownRightPhrase();
+      teardownModelTester();
       await teardownHooks?.();
       await teardownProviderProxy();
       await teardownProviders?.();
