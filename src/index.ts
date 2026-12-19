@@ -10,6 +10,8 @@ import { setupWorkBuddyAuth } from "./workbuddy/auth.js"
 import { setupWorkBuddyProviders } from "./workbuddy/provider.js"
 import { ProviderProxyRpc } from "./provider-proxy/rpc.js"
 import { ProviderProxyService } from "./provider-proxy/service.js"
+import { IcaUsageRpc } from "./ica-usage/rpc.js"
+import { IcaUsageService, parseIcaUsageOptions } from "./ica-usage/service.js"
 import { setupRightPhraseRpc } from "./right-phrase/rpc.js"
 import { setupModelTesterRpc } from "./model-availability-tester/rpc.js"
 
@@ -19,6 +21,12 @@ export default Plugin.define({
     const usage = new UsageService(ctx.integration)
     await ctx.rpc.register(UsageRpc, {
       get: async (input) => usage.get(input as { refresh: boolean }),
+    })
+
+    const icaUsage = new IcaUsageService(ctx, parseIcaUsageOptions(ctx.options))
+    const teardownIcaUsage = await icaUsage.setup()
+    await ctx.rpc.register(IcaUsageRpc, {
+      get: async (input) => icaUsage.get(input as { mode: "cached" | "open" | "refresh" }),
     })
 
     const diagnostics = new RequestDiagnosticsService(ctx)
@@ -57,6 +65,7 @@ export default Plugin.define({
       teardownRightPhrase()
       teardownModelTester()
       await teardownHooks?.()
+      await teardownIcaUsage()
       await teardownProviderProxy()
       await teardownProviders?.()
       await teardownAuth?.()

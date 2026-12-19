@@ -11,7 +11,7 @@ export interface EndpointModel {
   settings?: Record<string, unknown>
 }
 
-function configuredBaseURL(settings: Record<string, unknown> | undefined): string | undefined {
+export function configuredBaseURL(settings: Record<string, unknown> | undefined): string | undefined {
   const value = settings?.baseURL
   if (typeof value !== "string") return undefined
   try {
