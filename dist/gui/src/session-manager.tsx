@@ -864,6 +864,8 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     },
   })
 
+  hub.onReplaced("session-manager", resetManager)
+
   function openManager(): void {
     showManager()
     void load()

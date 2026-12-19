@@ -109,6 +109,7 @@ function fixture({
   }, {
     active: () => active,
     set: (id) => { active = id },
+    onReplaced() {},
   })
 
   return {

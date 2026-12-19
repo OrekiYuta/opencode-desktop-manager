@@ -92,7 +92,8 @@ export function addWideDialog(ctx: WindowContext, hub: DialogHub, spec: WideDial
   })
 
   return () => {
-    if (Dialog.IsOpen("copilot-usage")) Dialog.Close()
+    const active = hub.active()
+    if (active && Dialog.IsOpen(active)) Dialog.Close()
     hub.set(spec.id)
     // Request focus by node key. Focusing an unattached editor can prevent the overlay from mounting.
     Layout.Focus(spec.initialFocus ?? first)

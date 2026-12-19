@@ -95,7 +95,7 @@ export function setupCopilotUsage(ctx: WindowContext, hub: DialogHub): void {
 
   function closeUsage(): void {
     Dialog.Close()
-    hub.set(null)
+    if (hub.active() === "copilot-usage") hub.set(null)
   }
 
   function meter(percent: number): UiNode {
@@ -326,7 +326,7 @@ export function setupCopilotUsage(ctx: WindowContext, hub: DialogHub): void {
         usageDialog(view),
       ),
     onDismiss: () => {
-      hub.set(null)
+      if (hub.active() === "copilot-usage") hub.set(null)
     },
   })
 
