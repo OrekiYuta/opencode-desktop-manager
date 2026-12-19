@@ -58,6 +58,9 @@ accept the desktop trust prompt again before testing the GUI.
 - Titlebar items call `show()` again after any plugin signal fires. Use `view.Memo(key,
   version, fn)` for reactive dialogs/slots and include every reactive dependency in the
   version string.
+- A hot reload keeps a memoized node, and the old script's handlers, when its version is
+  unchanged. Include a per-load `System.RandomId()` in the version of memos whose other
+  inputs can stay the same across reloads.
 - For overlay search inputs, request focus with `Layout.Focus(key)`; do not focus an editor
   before the overlay is mounted in Desktop 2.6.4.
 - Opening a plugin dialog replaces any other one without calling its `onDismiss`. Register
