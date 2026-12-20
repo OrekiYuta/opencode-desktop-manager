@@ -10,8 +10,10 @@ import { setupWorkBuddyAuth } from "./workbuddy/auth.js"
 import { setupWorkBuddyProviders } from "./workbuddy/provider.js"
 import { ProviderProxyRpc } from "./provider-proxy/rpc.js"
 import { ProviderProxyService } from "./provider-proxy/service.js"
-import { IcaUsageRpc } from "./ibm-ica-usage/rpc.js"
-import { IcaUsageService, parseIcaUsageOptions } from "./ibm-ica-usage/service.js"
+import { IcaUsageRpc } from "./ica-usage/rpc.js"
+import { IcaUsageService, parseIcaUsageOptions } from "./ica-usage/service.js"
+import { setupRightPhraseRpc } from "./right-phrase/rpc.js"
+import { setupModelTesterRpc } from "./model-availability-tester/rpc.js"
 
 export default Plugin.define({
   id: fusionPlugin.id,
@@ -53,10 +55,15 @@ export default Plugin.define({
       get: async (input) => workbuddy.get(input as { refresh?: boolean }),
       checkinAll: async () => workbuddy.checkinAll(),
     })
+    const requiresSession = (providerID?: string) => providerProxy.requiresSession(providerID)
+    const teardownRightPhrase = await setupRightPhraseRpc(ctx, requiresSession)
+    const teardownModelTester = await setupModelTesterRpc(ctx, requiresSession)
 
     const fusionTeardown = await createFusionPlugin(() => providerProxy.blocksFusionDirect()).setup(ctx)
 
     return async () => {
+      teardownRightPhrase()
+      teardownModelTester()
       await teardownHooks?.()
       await teardownIcaUsage()
       await teardownProviderProxy()

@@ -1,44 +1,24 @@
-import { test } from "node:test"
+import test from "node:test"
 import assert from "node:assert/strict"
-import {
-  NEW_WINDOW_REQUEST_TTL,
-  createNewWindowRequest,
-  shouldOpenInNewWindow,
-} from "../../src/new-window/handoff.ts"
+import { HANDOFF_TTL, canReceiveHandoff } from "../../rune-gui/src/shared/window-handoff.ts"
 
-test("creates a request for the session and its server", () => {
-  const request = createNewWindowRequest({ server: "sidecar", session: "session-a" }, 1000, "token")
+const request = { token: "token", server: "local", sessionId: "ses_a", requestedAt: 1_000, windowCount: 1 }
 
-  assert.deepEqual(request, {
-    token: "token",
-    server: "sidecar",
-    session: "session-a",
-    createdAt: 1000,
-  })
+test("a window started after the request, with one more window open, takes it", () => {
+  assert.equal(canReceiveHandoff(request, 1_300, 2, 1_400), true)
 })
 
-test("a window that booted after the request opens the session", () => {
-  const request = createNewWindowRequest({ server: "sidecar", session: "session-a" }, 1000)
-
-  assert.equal(shouldOpenInNewWindow(request, 1300, 1300), true)
+test("the requesting window and older windows ignore it", () => {
+  assert.equal(canReceiveHandoff(request, 1_000, 2, 1_400), false)
+  assert.equal(canReceiveHandoff(request, 500, 2, 1_400), false)
 })
 
-test("the requesting window and older windows ignore the request", () => {
-  const request = createNewWindowRequest({ server: "sidecar", session: "session-a" }, 1000)
-
-  assert.equal(shouldOpenInNewWindow(request, 1000, 1300), false)
-  assert.equal(shouldOpenInNewWindow(request, 500, 1300), false)
+test("a window that replaced another one without adding a window ignores it", () => {
+  assert.equal(canReceiveHandoff(request, 1_300, 1, 1_400), false)
 })
 
-test("a stale or missing request opens nothing", () => {
-  const request = createNewWindowRequest({ server: "sidecar", session: "session-a" }, 1000)
-
-  assert.equal(shouldOpenInNewWindow(undefined, 1300, 1300), false)
-  assert.equal(shouldOpenInNewWindow(request, 1300, 1000 + NEW_WINDOW_REQUEST_TTL + 1), false)
-})
-
-test("a clock that moved backwards opens nothing", () => {
-  const request = createNewWindowRequest({ server: "sidecar", session: "session-a" }, 1000)
-
-  assert.equal(shouldOpenInNewWindow(request, 1300, 900), false)
+test("an expired request or a clock that moved backwards opens nothing", () => {
+  assert.equal(canReceiveHandoff(request, 1_300, 2, 1_000 + HANDOFF_TTL), false)
+  assert.equal(canReceiveHandoff(request, 1_300, 2, 900), false)
+  assert.equal(canReceiveHandoff(request, 1_300, 2, 1_200), false)
 })

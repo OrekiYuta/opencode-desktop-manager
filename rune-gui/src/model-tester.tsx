@@ -1,0 +1,248 @@
+import type { ModelProbeResult, ModelTarget } from "../../src/model-availability-tester/types"
+import type { DialogHub } from "./dialog-hub"
+import { addSidebarAction, sidebarActionKey } from "./sidebar-action"
+import { currentServer, unwrapResponse } from "./util"
+
+const ID = "model-availability-tester"
+const SEARCH = "odm-model-tester-search"
+const CONCURRENCY = 3
+const RESULT_AGE = 24 * 60 * 60_000
+const MAX_RESULTS = 500
+type Target = ServerRequestOptions & { server: string }
+type Saved = ModelProbeResult & { server: string; providerID: string; modelID: string }
+type Run = { target: Target; total: number; done: number; pending: Set<string>; jobs: Set<string> }
+
+const modelKey = (model: ModelTarget) => JSON.stringify([model.providerID, model.id])
+const resultKey = (server: string, provider: string, model: string) => JSON.stringify([server, provider, model])
+
+export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
+  const { App, Composer, Dialog, I18n, Layout, Models, Server, Servers, Store, System } = ctx.services
+  const changed = ctx.CreateSignal()
+  const editor = ctx.CreateEditor("")
+  const history = Store.Value<Saved[]>("model-test-results", [])
+  const t = (key: string, args?: Record<string, number>) => I18n.T(`tester.${key}`, args)
+
+  let target: Target | undefined
+  let models: ModelTarget[] = []
+  let selected = ""
+  let loading = false
+  let error = ""
+  let notice = ""
+  let run: Run | undefined
+  let generation = 0
+
+  function liveResults() {
+    const now = System.Now()
+    return history.Get().filter((item) => item.testedAt <= now && now - item.testedAt < RESULT_AGE)
+  }
+
+  function duration(ms: number) {
+    return ms < 1_000 ? `${I18n.Number(ms)} ms` : `${I18n.Number(ms / 1_000, { maxFraction: 2 })} s`
+  }
+
+  function badges() {
+    const server = currentServer(Servers)
+    Models.SetBadges(liveResults().filter((item) => item.server === server).map((item) => ({
+      providerId: item.providerID,
+      modelId: item.modelID,
+      label: item.status === "success" ? duration(item.latency) : t("failed"),
+      critical: item.status === "error",
+    })))
+  }
+
+  function remember(server: string, model: ModelTarget, result: ModelProbeResult) {
+    if (result.status === "cancelled") return
+    const key = resultKey(server, model.providerID, model.id)
+    const prior = liveResults().filter((item) => resultKey(item.server, item.providerID, item.modelID) !== key)
+    history.Set([{ ...result, server, providerID: model.providerID, modelID: model.id }, ...prior].slice(0, MAX_RESULTS))
+  }
+
+  function cancel(showStatus: boolean) {
+    const active = run
+    if (!active) return
+    run = undefined
+    if (showStatus) notice = t("cancelled")
+    changed.Fire()
+    for (const job of active.jobs) task.spawn(async () => {
+      try { await Server.RpcAsync(ID, "cancel", { job }, { ...active.target, timeout: 5 }) }
+      catch { /* Each probe also has a server-side timeout. */ }
+    })
+  }
+
+  function dismiss() {
+    cancel(false)
+    generation++
+    target = undefined
+    if (hub.active() === ID) hub.set(null)
+  }
+
+  function close() {
+    dismiss()
+    Dialog.Close()
+  }
+
+  function refresh() {
+    const scope = target
+    if (loading || run || !scope) return
+    const version = ++generation
+    loading = true
+    error = ""
+    changed.Fire()
+    task.spawn(async () => {
+      try {
+        const response = await Server.RpcAsync(ID, "list", {}, { ...scope, timeout: 10 })
+        if (version !== generation) return
+        const catalog: ModelTarget[] | undefined = unwrapResponse(response)
+        if (!response.ok || !Array.isArray(catalog)) throw new Error("Model catalog unavailable")
+        models = catalog.slice().sort((a, b) => a.providerID.localeCompare(b.providerID) || a.name.localeCompare(b.name))
+        if (!models.some((item) => modelKey(item) === selected)) selected = ""
+      } catch {
+        if (version === generation) error = t("loadError")
+      } finally {
+        if (version === generation) { loading = false; changed.Fire() }
+      }
+    })
+  }
+
+  function open() {
+    if (Dialog.IsOpen(ID)) return
+    const route = App.Route()
+    target = { server: currentServer(Servers), directory: route.directory || undefined }
+    models = []
+    selected = ""
+    notice = ""
+    loading = false
+    editor.SetText("")
+    hub.set(ID)
+    Dialog.Open(ID)
+    Layout.Focus(SEARCH)
+    refresh()
+  }
+
+  function start(queue: ModelTarget[]) {
+    if (run || loading || !target || !queue.length) return
+    const current: Run = { target, total: queue.length, done: 0, pending: new Set(queue.map(modelKey)), jobs: new Set() }
+    run = current
+    notice = ""
+    error = ""
+    changed.Fire()
+    task.spawn(async () => {
+      let next = 0
+      let passed = 0
+      async function worker() {
+        while (run === current && next < queue.length) {
+          const model = queue[next++]
+          const job = System.RandomId()
+          current.jobs.add(job)
+          try {
+            const response = await Server.RpcAsync(ID, "probe", { job, providerID: model.providerID, modelID: model.id }, { ...current.target, timeout: 60 })
+            if (run !== current) return
+            const data: (Omit<ModelProbeResult, "status"> & { status: ModelProbeResult["status"] | "busy" }) | undefined = unwrapResponse(response)
+            if (!response.ok || !data) throw new Error("Probe unavailable")
+            if (data.status === "cancelled") continue
+            if (data.status === "busy") {
+              error = t("busy")
+              continue
+            }
+            if (data.status === "success") passed++
+            remember(current.target.server, model, { ...data, status: data.status, latency: data.latency ?? 0, testedAt: System.Now() })
+          } catch {
+            if (run === current) error = t("probeError")
+          } finally {
+            current.jobs.delete(job)
+            current.pending.delete(modelKey(model))
+            current.done++
+            if (run === current) changed.Fire()
+          }
+        }
+      }
+      await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, () => worker()))
+      if (run !== current) return
+      run = undefined
+      notice = t("finished", { passed, total: current.total })
+      changed.Fire()
+    })
+  }
+
+  function render(view: View) {
+    const query = editor.Text().trim().toLowerCase()
+    const visible = models.filter((model) => !query || `${model.providerID} ${model.name} ${model.id}`.toLowerCase().includes(query))
+    const entries = new Map(liveResults().map((item) => [resultKey(item.server, item.providerID, item.modelID), item]))
+    const server = target?.server ?? ""
+    const choice = visible.find((model) => modelKey(model) === selected)
+    const result = choice ? entries.get(resultKey(server, choice.providerID, choice.id)) : undefined
+    return (
+      <frame direction="col" w="full" h="full" minH={0} focusReturn={sidebarActionKey(ID)}>
+        <dialogHeader title={t("title")} description={t("description")} closeLabel={I18n.T("common.close")} />
+        <col w="full" grow={1} minH={0} shrink gap={8} px={16} pb={12}>
+          <row w="full" gap={8} wrap align="center">
+            <field key={SEARCH} editor={editor} grow={1} minW={160} shrink icon="magnifying-glass" clearable label={t("search")} placeholder={t("search")} />
+            <button text={I18n.T("common.refresh")} disabled={loading || !!run} onPress={view.Handler(refresh)} />
+          </row>
+          <text size={12} color="text-weak" wrap>{t("usage")}</text>
+          {loading ? <loader size={16} /> : null}
+          {error ? <text role="alert" color="status-danger" wrap>{error}</text> : null}
+          {run ? <text role="status" wrap>{t("progress", { done: run.done, total: run.total })}</text>
+            : notice ? <text role="status" wrap>{notice}</text> : null}
+          {!visible.length && !loading ? <text color="text-weak" wrap>{t("empty")}</text> : null}
+          {visible.length ? (
+            <col key="odm-model-tester-rows" w="full" grow={1} minH={100} shrink scrollY>
+              <table w="full" compact stickyHeader striped selectedKey={selected}
+                columns={[
+                  { key: "name", title: t("model"), minW: 110 },
+                  { key: "provider", title: t("provider"), minW: 70 },
+                  { key: "status", title: t("status"), width: 108 },
+                ]}
+                rows={visible.map((model) => {
+                  const id = modelKey(model)
+                  const saved = entries.get(resultKey(server, model.providerID, model.id))
+                  const status = run?.pending.has(id) ? t("pending") : saved?.status === "success" ? duration(saved.latency) : saved ? t("failed") : "—"
+                  return { id, name: model.name, provider: model.providerID, status }
+                })}
+                onRowPress={view.Handler(({ key, index }) => {
+                  const model = typeof index === "number" ? visible[index] : undefined
+                  selected = model ? modelKey(model) : key ?? ""
+                  changed.Fire()
+                })} />
+            </col>
+          ) : null}
+          {result ? (
+            <text color={result.error ? "status-danger" : "text-weak"} wrap selectable>
+              {`${I18n.Date(result.testedAt, "dateTime")} · ${result.error ?? duration(result.latency)}`}
+            </text>
+          ) : null}
+        </col>
+        <divider />
+        <row justify="end" gap={8} px={16} py={10} wrap>
+          {run ? <button text={t("cancel")} onPress={view.Handler(() => cancel(true))} /> : (
+            <>
+              <button text={t("testSelected")} disabled={loading || !choice} onPress={view.Handler(() => { if (choice) start([choice]) })} />
+              <button text={query ? t("testShown", { count: visible.length }) : t("testAll")} variant="contrast" disabled={loading || !visible.length}
+                onPress={view.Handler(() => start(query ? visible : models))} />
+            </>
+          )}
+          <button text={I18n.T("common.close")} onPress={view.Handler(close)} />
+        </row>
+      </frame>
+    )
+  }
+
+  editor.Changed.Connect(() => changed.Fire())
+  history.Changed.Connect(badges)
+  I18n.Changed.Connect(() => { badges(); changed.Fire() })
+  Servers.Changed.Connect(badges)
+  App.RouteChanged.Connect(badges)
+  // Opening the model picker wakes a dormant plugin through this signal.
+  Composer.PickerChanged.Connect((kind) => { if (kind === "model") badges() })
+  const badgeTimer = setInterval(badges, 60_000)
+  task.defer(badges)
+  hub.onReplaced(ID, dismiss)
+  ctx.AddDialog({ id: ID, title: t("title"), size: "x-large", onDismiss: dismiss,
+    render: (view) => view.Memo(ID, `${changed.Version()}:${editor.Version()}:${history.Version()}`, () => render(view)) })
+  ctx.AddCommand({ id: "open-model-tester", title: t("open"), keywords: "test enabled models latency", slash: { name: "test-models" }, run: open })
+  addSidebarAction(ctx, hub, { id: ID, order: 60, icon: "flask", label: () => t("shortTitle"), run: () => {
+    if (Dialog.IsOpen(ID)) close()
+    else open()
+  } })
+  ctx.Disposing.Connect(() => { clearInterval(badgeTimer); cancel(false) })
+}

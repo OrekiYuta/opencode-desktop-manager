@@ -739,8 +739,8 @@ var createFusionPlugin = (blockDirect = () => false) => Plugin.define({
         }
       }
       if (!anchor) {
-        const list = editor.list(provider).filter((model) => model.enabled !== false);
-        anchor = list.find((model) => /^gpt-/.test(model.id)) ?? list[0];
+        const list = editor.list(provider).filter((model2) => model2.enabled !== false);
+        anchor = list.find((model2) => /^gpt-/.test(model2.id)) ?? list[0];
       }
       if (!anchor) {
         warn("no enabled models found in provider 'github-copilot' \u2014 is Copilot connected? skipping fusion registration");
@@ -749,9 +749,9 @@ var createFusionPlugin = (blockDirect = () => false) => Plugin.define({
       state2.anchorWire = wireOfAnchor(anchor);
       debug(`fusion anchor: ${anchor.id} (modelID=${anchor.modelID}, package=${anchor.package}, wire=${state2.anchorWire})`);
       const effortSetting = (effort) => state2.anchorWire === "responses" ? { reasoningEffort: effort, reasoningSummary: "auto", include: ["reasoning.encrypted_content"] } : { reasoningEffort: effort };
-      editor.update(provider, MODEL_ID, (model) => {
+      editor.update(provider, MODEL_ID, (model2) => {
         const cloned = structuredClone(anchor);
-        Object.assign(model, cloned, {
+        Object.assign(model2, cloned, {
           id: MODEL_ID,
           providerID: provider,
           modelID: anchor.modelID,
@@ -1545,21 +1545,21 @@ var RequestDiagnosticsService = class {
     } catch {
     }
   }
-  isModelRef(model) {
-    if (!model || typeof model !== "object") return false;
-    const candidate = model;
+  isModelRef(model2) {
+    if (!model2 || typeof model2 !== "object") return false;
+    const candidate = model2;
     return typeof candidate.providerID === "string" && typeof candidate.id === "string";
   }
-  isValidIdentity(sessionID, model, kind) {
-    return typeof sessionID === "string" && sessionID.length > 0 && this.isModelRef(model) && typeof kind === "string" && ["primary", "compaction", "title", "generate"].includes(kind);
+  isValidIdentity(sessionID, model2, kind) {
+    return typeof sessionID === "string" && sessionID.length > 0 && this.isModelRef(model2) && typeof kind === "string" && ["primary", "compaction", "title", "generate"].includes(kind);
   }
-  createRecord(sessionID, agent, model, kind) {
+  createRecord(sessionID, agent, model2, kind) {
     return {
       id: `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       sessionID,
       status: "pending",
       startTime: Date.now(),
-      model: { provider: model.providerID, id: model.id },
+      model: { provider: model2.providerID, id: model2.id },
       ...typeof agent === "string" ? { agent } : {},
       kind,
       attempt: 1,
@@ -2842,17 +2842,17 @@ function toV2Model(m, providerIdStr) {
   return info;
 }
 function toV2Models(models, providerId) {
-  const converted = models.map((model) => toV2Model(model, providerId));
+  const converted = models.map((model2) => toV2Model(model2, providerId));
   const idsByName = /* @__PURE__ */ new Map();
-  for (const model of converted) {
-    const ids = idsByName.get(model.name) ?? /* @__PURE__ */ new Set();
-    ids.add(model.id);
-    idsByName.set(model.name, ids);
+  for (const model2 of converted) {
+    const ids = idsByName.get(model2.name) ?? /* @__PURE__ */ new Set();
+    ids.add(model2.id);
+    idsByName.set(model2.name, ids);
   }
-  for (const model of converted) {
-    if ((idsByName.get(model.name)?.size ?? 0) < 2) continue;
-    model.name = `${model.name} [${model.id}]`;
-    if (model.settings?.tui) model.settings.tui.name = model.name;
+  for (const model2 of converted) {
+    if ((idsByName.get(model2.name)?.size ?? 0) < 2) continue;
+    model2.name = `${model2.name} [${model2.id}]`;
+    if (model2.settings?.tui) model2.settings.tui.name = model2.name;
   }
   return converted;
 }
@@ -3361,12 +3361,12 @@ function configuredBaseURL(settings) {
 function providerEndpoints(providerID, providers, models) {
   const provider = providers.find((item) => item.id === providerID);
   if (!provider) return [];
-  const candidates = models.filter((model) => model.providerID === providerID && model.enabled !== false);
+  const candidates = models.filter((model2) => model2.providerID === providerID && model2.enabled !== false);
   const endpoints = /* @__PURE__ */ new Set();
-  for (const model of candidates) {
-    const modelHasURL = model.settings?.baseURL !== void 0;
+  for (const model2 of candidates) {
+    const modelHasURL = model2.settings?.baseURL !== void 0;
     const providerHasURL = provider.settings?.baseURL !== void 0;
-    const endpoint = modelHasURL ? configuredBaseURL(model.settings) : providerHasURL ? configuredBaseURL(provider.settings) : providerID === "google" ? "https://generativelanguage.googleapis.com/v1beta" : void 0;
+    const endpoint = modelHasURL ? configuredBaseURL(model2.settings) : providerHasURL ? configuredBaseURL(provider.settings) : providerID === "google" ? "https://generativelanguage.googleapis.com/v1beta" : void 0;
     if (!endpoint) return [];
     endpoints.add(endpoint);
   }
@@ -3411,6 +3411,12 @@ var ProviderProxyService = class {
   async blocksFusionDirect() {
     await this.refreshConfig();
     return this.configError || this.config.selectedProviders.includes("github-copilot");
+  }
+  // Stateless text endpoints cannot participate in the session routing hooks.
+  async requiresSession(providerID) {
+    await this.refreshConfig();
+    if (this.configError) return true;
+    return providerID ? this.config.selectedProviders.includes(providerID) : this.config.selectedProviders.length > 0;
   }
   async setup() {
     await this.refreshConfig();
@@ -3504,8 +3510,8 @@ var ProviderProxyService = class {
     let providersUnavailable = false;
     try {
       const [result, models] = await Promise.all([this.ctx.provider.list(), this.ctx.model.list({ types: ["chat"] })]);
-      const active = new Set(models.data.filter((model) => model.enabled !== false).map((model) => model.providerID));
-      providers = result.data.filter((provider) => provider.activation !== "disabled" && active.has(provider.id)).map((provider) => ({ id: provider.id, name: provider.name, available: true, models: models.data.filter((model) => model.providerID === provider.id && model.enabled !== false).map((model) => ({ id: model.id, name: model.name })) }));
+      const active = new Set(models.data.filter((model2) => model2.enabled !== false).map((model2) => model2.providerID));
+      providers = result.data.filter((provider) => provider.activation !== "disabled" && active.has(provider.id)).map((provider) => ({ id: provider.id, name: provider.name, available: true, models: models.data.filter((model2) => model2.providerID === provider.id && model2.enabled !== false).map((model2) => ({ id: model2.id, name: model2.name })) }));
     } catch {
       providersUnavailable = true;
     }
@@ -3579,7 +3585,7 @@ var ProviderProxyService = class {
       throw new Error("Select between one and ten models to test");
     }
     const inventory = await this.ctx.model.list({ types: ["chat"] });
-    const available = new Map(inventory.data.filter((model) => model.providerID === input.providerID && model.enabled !== false).map((model) => [model.id, model]));
+    const available = new Map(inventory.data.filter((model2) => model2.providerID === input.providerID && model2.enabled !== false).map((model2) => [model2.id, model2]));
     const uniqueIDs = [...new Set(input.modelIDs)];
     if (uniqueIDs.some((id) => !available.has(id))) throw new Error("One or more selected models are unavailable");
     const results = [];
@@ -3632,11 +3638,11 @@ var ProviderProxyService = class {
   }
 };
 
-// src/ibm-ica-usage/rpc.ts
+// src/ica-usage/rpc.ts
 import { Rpc as Rpc5 } from "@opencode/plugin/rpc";
 var nullableNumber2 = { type: ["number", "null"] };
 var IcaUsageRpc = Rpc5.define({
-  id: "ibm-ica-usage",
+  id: "ica-usage",
   events: {},
   methods: {
     get: {
@@ -3697,10 +3703,10 @@ var IcaUsageRpc = Rpc5.define({
   }
 });
 
-// src/ibm-ica-usage/service.ts
+// src/ica-usage/service.ts
 import { createHash as createHash5 } from "node:crypto";
 
-// src/ibm-ica-usage/week.ts
+// src/ica-usage/week.ts
 var DAY_MS = 864e5;
 var WEEK_MS = 7 * DAY_MS;
 var APPROXIMATE_BASELINE_MS = 12 * 36e5;
@@ -3776,13 +3782,13 @@ function parseProviderState(value) {
     if (raw.basis !== "carried" && raw.basis !== "reset" && raw.basis !== "unknown") return null;
     week = { start: raw.start, baseline: raw.baseline, baselineAt: raw.baselineAt, basis: raw.basis };
   }
-  const billedModels = Array.isArray(item.billedModels) ? item.billedModels.filter((model) => typeof model === "string" && model.length <= 200).slice(0, 50) : [];
+  const billedModels = Array.isArray(item.billedModels) ? item.billedModels.filter((model2) => typeof model2 === "string" && model2.length <= 200).slice(0, 50) : [];
   return { fingerprint: item.fingerprint, last, week, resetsWeekly: item.resetsWeekly === true ? true : null, billedModels };
 }
 
-// src/ibm-ica-usage/service.ts
-var STATE_KEY = "ibm-ica-usage/state";
-var MODELS_KEY = "ibm-ica-usage/models";
+// src/ica-usage/service.ts
+var STATE_KEY = "ica-usage/state";
+var MODELS_KEY = "ica-usage/models";
 var SPEND_HEADER = "x-litellm-key-spend";
 var PREFERRED_PROBE_MODEL = "ibm/granite-4-h-small";
 var PROBE_INTERVAL_MS = 3e4;
@@ -3884,10 +3890,10 @@ function parseModelList(models) {
 function chooseProbeModel(catalog, billed) {
   if (!catalog) return billed.includes(PREFERRED_PROBE_MODEL) ? void 0 : PREFERRED_PROBE_MODEL;
   const available = new Set(catalog.available);
-  const usable = (model) => !!model && model.free && available.has(model.name) && !billed.includes(model.name);
-  const preferred = catalog.models.find((model) => model.name === PREFERRED_PROBE_MODEL);
+  const usable = (model2) => !!model2 && model2.free && available.has(model2.name) && !billed.includes(model2.name);
+  const preferred = catalog.models.find((model2) => model2.name === PREFERRED_PROBE_MODEL);
   if (usable(preferred) && (preferred.mode === "chat" || preferred.mode === null)) return PREFERRED_PROBE_MODEL;
-  return catalog.models.find((model) => usable(model) && model.mode === "chat")?.name;
+  return catalog.models.find((model2) => usable(model2) && model2.mode === "chat")?.name;
 }
 function bearer(headers) {
   try {
@@ -4062,7 +4068,7 @@ var IcaUsageService = class {
       observedVia: last?.via ?? null,
       week: currentWeek(state2, this.now()),
       weeklyLimit: limit,
-      freeModels: catalog ? catalog.models.filter((model) => model.free).map((model) => model.icaName ?? model.name) : [],
+      freeModels: catalog ? catalog.models.filter((model2) => model2.free).map((model2) => model2.icaName ?? model2.name) : [],
       stale: last !== null && status !== "ok",
       retryAfter,
       notice: status === "not_connected" ? null : runtime?.notice ?? null
@@ -4084,8 +4090,8 @@ var IcaUsageService = class {
       catalog = await this.fetchCatalog(provider, credential.key) ?? catalog;
     }
     const billed = this.state(provider.id)?.fingerprint === credential.fingerprint ? this.state(provider.id).billedModels : [];
-    const model = chooseProbeModel(catalog, billed);
-    if (!model) {
+    const model2 = chooseProbeModel(catalog, billed);
+    if (!model2) {
       runtime.status = "no_probe_model";
       return;
     }
@@ -4096,7 +4102,7 @@ var IcaUsageService = class {
         redirect: "error",
         signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
         headers: { Authorization: `Bearer ${credential.key}`, "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ model, messages: [{ role: "user", content: "hi" }], max_tokens: 1 })
+        body: JSON.stringify({ model: model2, messages: [{ role: "user", content: "hi" }], max_tokens: 1 })
       });
     } catch {
       runtime.status = "network_error";
@@ -4129,10 +4135,10 @@ var IcaUsageService = class {
       const charged = parseSpend(response.headers.get("x-litellm-response-cost-original") ?? response.headers.get("x-litellm-response-cost"));
       if (charged !== null && charged > 0) {
         const state2 = this.state(provider.id);
-        if (state2 && state2.fingerprint === credential.fingerprint && !state2.billedModels.includes(model)) {
-          state2.billedModels.push(model);
+        if (state2 && state2.fingerprint === credential.fingerprint && !state2.billedModels.includes(model2)) {
+          state2.billedModels.push(model2);
         } else if (!state2 || state2.fingerprint !== credential.fingerprint) {
-          this.states.set(provider.id, { ...emptyState(credential.fingerprint), billedModels: [model] });
+          this.states.set(provider.id, { ...emptyState(credential.fingerprint), billedModels: [model2] });
         }
         runtime.notice = "probe_model_billed";
         this.markDirty();
@@ -4235,11 +4241,11 @@ var IcaUsageService = class {
         if (providers && typeof providers === "object") {
           for (const [id, value] of Object.entries(providers)) {
             if (!value || typeof value.at !== "number" || !Array.isArray(value.models) || !Array.isArray(value.available) || this.catalogs.has(id)) continue;
-            const models = value.models.filter((model) => model && typeof model.name === "string" && typeof model.free === "boolean").map((model) => ({
-              name: model.name,
-              icaName: typeof model.icaName === "string" ? model.icaName : null,
-              mode: typeof model.mode === "string" ? model.mode : null,
-              free: model.free
+            const models = value.models.filter((model2) => model2 && typeof model2.name === "string" && typeof model2.free === "boolean").map((model2) => ({
+              name: model2.name,
+              icaName: typeof model2.icaName === "string" ? model2.icaName : null,
+              mode: typeof model2.mode === "string" ? model2.mode : null,
+              free: model2.free
             }));
             const available = value.available.filter((name) => typeof name === "string");
             this.catalogs.set(id, { at: value.at, models, available });
@@ -4285,6 +4291,383 @@ var IcaUsageService = class {
   }
 };
 
+// src/right-phrase/rpc.ts
+import { Rpc as Rpc6 } from "@opencode/plugin/rpc";
+
+// src/generation/abort.ts
+async function withAbort(operation, signal) {
+  if (!signal) return operation();
+  const error = () => new DOMException("Generation aborted", "AbortError");
+  if (signal.aborted) throw error();
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      signal.removeEventListener("abort", abort);
+      reject(error());
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    Promise.resolve().then(() => {
+      if (signal.aborted) throw error();
+      return operation();
+    }).then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+function errorMessage(error, depth = 0) {
+  if (typeof error === "string") return error;
+  if (!error || typeof error !== "object" || depth > 3) return void 0;
+  const value = error;
+  return errorMessage(value.message, depth + 1) ?? errorMessage(value.error, depth + 1) ?? errorMessage(value.data, depth + 1);
+}
+function isFreeUsageLimitError(error) {
+  return /free usage limit/i.test(errorMessage(error) ?? "");
+}
+function safeGenerationError(error) {
+  return (errorMessage(error) || "Model request failed").replace(/\b(Bearer|Basic)\s+[^\s,;"']+/gi, "$1 [redacted]").replace(/\b((?:api[-_ ]?key|access[-_ ]?token|refresh[-_ ]?token|token|authorization|password|secret)["']?\s*[=:]\s*["']?)[^\s,;"'}]+/gi, "$1[redacted]").replace(/\b(sk|key|token)-[a-z0-9_-]{8,}/gi, "[redacted]").replace(/https?:\/\/[^\s"']+/gi, "[url redacted]").slice(0, 500);
+}
+
+// src/generation/jobs.ts
+var JOB_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+var CANCEL_TTL = 6e4;
+var MAX_PENDING_CANCELS = 64;
+function generationJobs(limit) {
+  const running = /* @__PURE__ */ new Map();
+  const cancelled = /* @__PURE__ */ new Map();
+  let disposed = false;
+  function cancel(id) {
+    if (disposed || !JOB_ID.test(id)) return false;
+    const controller = running.get(id);
+    if (controller) {
+      controller.abort();
+    } else {
+      const now = Date.now();
+      for (const [key, until] of cancelled) if (until <= now) cancelled.delete(key);
+      if (cancelled.size >= MAX_PENDING_CANCELS) {
+        const oldest = cancelled.keys().next().value;
+        if (oldest !== void 0) cancelled.delete(oldest);
+      }
+      cancelled.set(id, now + CANCEL_TTL);
+    }
+    return true;
+  }
+  async function run(id, signal, operation) {
+    if (disposed || !JOB_ID.test(id) || running.has(id) || running.size >= limit) return { status: "busy" };
+    const until = cancelled.get(id);
+    cancelled.delete(id);
+    if (signal.aborted || until !== void 0 && until > Date.now()) return { status: "cancelled" };
+    const controller = new AbortController();
+    running.set(id, controller);
+    const combined = AbortSignal.any([controller.signal, signal]);
+    try {
+      const value = await operation(combined);
+      if (combined.aborted) return { status: "cancelled" };
+      return { status: "ok", value };
+    } catch (error) {
+      if (combined.aborted) return { status: "cancelled" };
+      throw error;
+    } finally {
+      running.delete(id);
+    }
+  }
+  return { run, cancel, dispose() {
+    disposed = true;
+    cancelled.clear();
+    for (const controller of running.values()) controller.abort();
+  } };
+}
+
+// src/right-phrase/service.ts
+function buildPrompt(mode, input) {
+  if (mode === "say") {
+    return `You are a bilingual writing assistant. Rewrite the user's Chinese text into exactly 5 natural English expressions, ordered from casual to formal.
+Return strict JSON only with this shape:
+{"options":[{"tone":"short English tone label","english":"English expression","meaning":"brief Chinese tone note"}]}
+
+Rules:
+- Preserve the original meaning.
+- Do not add greetings or explanations outside the JSON.
+- "tone" and "meaning" must be written in English and Chinese respectively.
+- Return 5 options.
+
+Chinese text:
+${input}`;
+  }
+  return `You are a bilingual communication assistant. Translate the user's received English message into Chinese, then provide exactly 5 natural English replies ordered from warm and direct to formal.
+Return strict JSON only with this shape:
+{"translation":"Chinese translation","options":[{"tone":"short English tone label","english":"English reply","meaning":"brief Chinese meaning"}]}
+
+Rules:
+- Preserve the original meaning and intent.
+- Do not add explanations outside the JSON.
+- "tone" must be in English and "meaning" must be in Chinese.
+- Return 5 options.
+
+Received English message:
+${input}`;
+}
+function extractJson(text) {
+  const trimmed = text.trim();
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    const start = trimmed.indexOf("{");
+    const end = trimmed.lastIndexOf("}");
+    if (start >= 0 && end > start) return JSON.parse(trimmed.slice(start, end + 1));
+    throw new Error("The model returned text that could not be parsed as a result.");
+  }
+}
+function parseResult(value) {
+  if (!value || typeof value !== "object") throw new Error("The model returned an invalid result.");
+  const record2 = value;
+  const rawOptions = record2.options;
+  if (!Array.isArray(rawOptions)) throw new Error("The model did not return any phrase options.");
+  const options = rawOptions.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const option = item;
+    if (typeof option.english !== "string" || typeof option.tone !== "string") return [];
+    const tone = option.tone.trim();
+    const english = option.english.trim();
+    if (!tone || !english) return [];
+    return [{
+      tone,
+      english,
+      meaning: typeof option.meaning === "string" ? option.meaning.trim() : ""
+    }];
+  });
+  if (options.length === 0) throw new Error("The model did not return any usable phrase options.");
+  const translation = typeof record2.translation === "string" ? record2.translation.trim() : void 0;
+  return { translation, options: options.slice(0, 5) };
+}
+async function generateRightPhrase(client, options) {
+  const generate = client.experimental?.generate?.text ?? client.generate?.text;
+  if (!generate) throw new Error("Text generation is unavailable in this OpenCode version.");
+  const input = options.input.trim();
+  if (!input) throw new Error("Enter text before generating.");
+  const response = await withAbort(() => generate(
+    {
+      prompt: buildPrompt(options.mode, input),
+      model: options.model ?? null
+    },
+    { signal: options.signal }
+  ), options.signal);
+  return parseResult(extractJson(response.text));
+}
+
+// src/right-phrase/rpc.ts
+var job = { type: "string", minLength: 36, maxLength: 36 };
+var model = {
+  type: "object",
+  properties: { id: { type: "string" }, providerID: { type: "string" }, variant: { type: "string" } },
+  required: ["id", "providerID"],
+  additionalProperties: false
+};
+var RightPhraseRpc = Rpc6.define({
+  id: "right-phrase",
+  events: {},
+  methods: {
+    generate: {
+      input: {
+        type: "object",
+        properties: {
+          job,
+          mode: { enum: ["say", "reply"] },
+          input: { type: "string", maxLength: 4e3 },
+          model
+        },
+        required: ["job", "mode", "input"],
+        additionalProperties: false
+      },
+      output: {
+        type: "object",
+        properties: {
+          status: { enum: ["ok", "busy", "cancelled", "timeout", "freeModel", "proxy", "failed"] },
+          result: {
+            type: "object",
+            properties: {
+              translation: { type: "string" },
+              options: { type: "array", items: {
+                type: "object",
+                properties: { tone: { type: "string" }, english: { type: "string" }, meaning: { type: "string" } },
+                required: ["tone", "english", "meaning"],
+                additionalProperties: false
+              } }
+            },
+            required: ["options"],
+            additionalProperties: false
+          }
+        },
+        required: ["status"],
+        additionalProperties: false
+      }
+    },
+    cancel: {
+      input: { type: "object", properties: { job }, required: ["job"], additionalProperties: false },
+      output: { type: "object", properties: { cancelled: { type: "boolean" } }, required: ["cancelled"], additionalProperties: false }
+    }
+  }
+});
+async function setupRightPhraseRpc(ctx, requiresSession) {
+  const jobs = generationJobs(3);
+  await ctx.rpc.register(RightPhraseRpc, {
+    async generate(input, call) {
+      const request3 = input;
+      const timeout = AbortSignal.timeout(45e3);
+      try {
+        const result = await jobs.run(request3.job, call.signal, async (signal) => {
+          if (await requiresSession(request3.model?.providerID)) return void 0;
+          return generateRightPhrase(ctx, { ...request3, signal: AbortSignal.any([signal, timeout]) });
+        });
+        if (result.status !== "ok") return result;
+        if (!result.value) return { status: "proxy" };
+        const value = result.value;
+        return {
+          status: "ok",
+          result: { options: value.options, ...value.translation ? { translation: value.translation } : {} }
+        };
+      } catch (error) {
+        if (timeout.aborted) return { status: "timeout" };
+        return { status: isFreeUsageLimitError(error) ? "freeModel" : "failed" };
+      }
+    },
+    cancel: async (input) => ({ cancelled: jobs.cancel(input.job) })
+  });
+  return jobs.dispose;
+}
+
+// src/model-availability-tester/rpc.ts
+import { Rpc as Rpc7 } from "@opencode/plugin/rpc";
+
+// src/model-availability-tester/tester.ts
+var PROMPT = "1+1=? Answer with only the number.";
+function requireText(response) {
+  if (typeof response?.text !== "string" || !response.text.trim()) throw new Error("Generation returned no text");
+}
+async function cleanSession(session, sessionID, interrupt) {
+  if (interrupt && session.interrupt) {
+    const signal2 = AbortSignal.timeout(2e3);
+    await withAbort(() => session.interrupt({ sessionID }, { signal: signal2 }), signal2).catch(() => {
+    });
+  }
+  const signal = AbortSignal.timeout(3e3);
+  await withAbort(() => session.remove({ sessionID }, { signal }), signal);
+}
+async function testSingleModel(client, model2, options) {
+  const started = performance.now();
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? 45e3);
+  const signal = AbortSignal.any([options.signal, timeout]);
+  const ref = { id: model2.id, providerID: model2.providerID };
+  let sessionID;
+  let generationStarted = false;
+  let failed = false;
+  function result(status, error) {
+    return { status, latency: Math.max(1, Math.round(performance.now() - started)), testedAt: Date.now(), ...error ? { error } : {} };
+  }
+  async function generateInSession() {
+    const creation = client.session.create({ title: `Model test: ${model2.name}`, model: ref }, { signal: AbortSignal.timeout(25e3) }).then(async ({ id: id2 }) => {
+      if (!id2) throw new Error("Temporary session creation returned no ID");
+      if (signal.aborted) {
+        await cleanSession(client.session, id2, false).catch(() => {
+        });
+        return;
+      }
+      sessionID = id2;
+    });
+    await withAbort(() => creation, signal);
+    const id = sessionID;
+    if (!id) signal.throwIfAborted();
+    if (!id) throw new Error("Temporary session unavailable");
+    const response = await withAbort(() => {
+      generationStarted = true;
+      return client.session.generate({ sessionID: id, prompt: PROMPT }, { signal });
+    }, signal);
+    requireText(response);
+  }
+  let outcome;
+  try {
+    signal.throwIfAborted();
+    if (options.useSession || /^workbuddy-\d+$/i.test(model2.providerID)) {
+      await generateInSession();
+    } else {
+      try {
+        requireText(await withAbort(() => client.experimental.generate.text({ prompt: PROMPT, model: ref }, { signal }), signal));
+      } catch (error) {
+        if (signal.aborted || !isFreeUsageLimitError(error)) throw error;
+        await generateInSession();
+      }
+    }
+    outcome = result("success");
+  } catch (error) {
+    failed = true;
+    outcome = options.signal.aborted ? result("cancelled") : result("error", timeout.aborted ? "Model request timed out" : safeGenerationError(error));
+  }
+  if (sessionID) {
+    try {
+      await cleanSession(client.session, sessionID, generationStarted && failed);
+    } catch {
+      return { ...outcome, status: "error", error: "Temporary model test session could not be removed" };
+    }
+  }
+  return outcome;
+}
+
+// src/model-availability-tester/rpc.ts
+var identifier = { type: "string", minLength: 1, maxLength: 256 };
+var job2 = { type: "string", minLength: 36, maxLength: 36 };
+var ModelTesterRpc = Rpc7.define({
+  id: "model-availability-tester",
+  events: {},
+  methods: {
+    list: {
+      input: { type: "object", properties: {}, additionalProperties: false },
+      output: { type: "array", items: {
+        type: "object",
+        properties: { id: identifier, providerID: identifier, name: { type: "string" } },
+        required: ["id", "providerID", "name"],
+        additionalProperties: false
+      } }
+    },
+    probe: {
+      input: {
+        type: "object",
+        properties: { job: job2, providerID: identifier, modelID: identifier },
+        required: ["job", "providerID", "modelID"],
+        additionalProperties: false
+      },
+      output: { type: "object", properties: {
+        status: { enum: ["success", "error", "cancelled", "busy"] },
+        latency: { type: "number" },
+        testedAt: { type: "number" },
+        error: { type: "string" }
+      }, required: ["status"], additionalProperties: false }
+    },
+    cancel: {
+      input: { type: "object", properties: { job: job2 }, required: ["job"], additionalProperties: false },
+      output: { type: "object", properties: { cancelled: { type: "boolean" } }, required: ["cancelled"], additionalProperties: false }
+    }
+  }
+});
+async function setupModelTesterRpc(ctx, requiresSession) {
+  const jobs = generationJobs(3);
+  const list = async () => (await ctx.model.list({ types: ["chat"] })).data.filter((model2) => model2.enabled === true).map(({ id, providerID, name }) => ({ id, providerID, name }));
+  await ctx.rpc.register(ModelTesterRpc, {
+    list,
+    async probe(input, call) {
+      const { job: id, providerID, modelID } = input;
+      try {
+        const run = await jobs.run(id, call.signal, async (signal) => {
+          const model2 = (await list()).find((item) => item.providerID === providerID && item.id === modelID);
+          if (!model2) return { status: "error", error: "This chat model is not enabled", testedAt: Date.now() };
+          const useSession = await requiresSession(providerID);
+          return testSingleModel(ctx, model2, { signal, useSession });
+        });
+        return run.status === "ok" ? run.value : run;
+      } catch {
+        return { status: "error", error: "Could not prepare the model test", testedAt: Date.now() };
+      }
+    },
+    cancel: async (input) => ({ cancelled: jobs.cancel(input.job) })
+  });
+  return jobs.dispose;
+}
+
 // src/index.ts
 var index_default = Plugin2.define({
   id: github_copilot_fusion_default.id,
@@ -4322,8 +4705,13 @@ var index_default = Plugin2.define({
       get: async (input) => workbuddy.get(input),
       checkinAll: async () => workbuddy.checkinAll()
     });
+    const requiresSession = (providerID) => providerProxy.requiresSession(providerID);
+    const teardownRightPhrase = await setupRightPhraseRpc(ctx, requiresSession);
+    const teardownModelTester = await setupModelTesterRpc(ctx, requiresSession);
     const fusionTeardown = await createFusionPlugin(() => providerProxy.blocksFusionDirect()).setup(ctx);
     return async () => {
+      teardownRightPhrase();
+      teardownModelTester();
       await teardownHooks?.();
       await teardownIcaUsage();
       await teardownProviderProxy();
