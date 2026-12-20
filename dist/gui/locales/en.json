@@ -353,6 +353,11 @@
   "tester.busy": "The server already has model tests in progress. Try again shortly.",
   "tester.progress": "Testing… {{done}} / {{total}}",
   "tester.finished": "{{passed}} of {{total}} model tests succeeded.",
+  "tester.passedOf": "{{passed}} / {{total}}",
+  "tester.passedLabel": "passed",
+  "tester.summaryPassed": "Passed {{count}}",
+  "tester.summaryFailed": "Failed {{count}}",
+  "tester.summaryUntested": "Untested {{count}}",
 
   "dock.title": "Dock Window",
   "dock.description": "Move this window to the top-left corner of the main display",

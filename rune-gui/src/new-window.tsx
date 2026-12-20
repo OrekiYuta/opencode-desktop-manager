@@ -95,7 +95,7 @@ export function setupNewWindow(ctx: WindowContext, hub: DialogHub) {
     keywords: "new window side by side",
     run: openBlankWindow,
   })
-  addSidebarAction(ctx, hub, { id: "new-window", order: 2, icon: "grid-plus", label: () => t("new"), run: openBlankWindow })
+  addSidebarAction(ctx, hub, { id: "new-window", order: 2, icon: "grid-plus", accent: "slate", label: () => t("new"), run: openBlankWindow })
   ctx.AddSlot({
     id: "new-window",
     at: "session.header",

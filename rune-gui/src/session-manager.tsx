@@ -7,6 +7,7 @@ import {
 } from "./shared/project-groups"
 import type { DialogHub } from "./dialog-hub"
 import { addSidebarAction } from "./sidebar-action"
+import { createStyle } from "./style"
 import { BUILTIN_SERVER, currentServer, detailKey, updatedDescription } from "./util"
 import { addWideDialog, type DialogControls } from "./wide-dialog"
 
@@ -47,6 +48,7 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
 
   const favorites = Store.Value<Favorite[]>("favorites", [])
   const changed = ctx.CreateSignal()
+  const style = createStyle(ctx, changed)
   const editor = ctx.CreateEditor("")
 
   let sessions: ApiSession[] = []
@@ -585,15 +587,15 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
             })
           })}
         />,
-        <button
-          key={`${entry.id}-delete`}
-          text={I18n.T("manager.deleteConfirm")}
-          size="small"
-          variant="danger"
-          onPress={view.Handler(() => {
+        style.button(view, {
+          key: `${entry.id}-delete`,
+          text: I18n.T("manager.deleteConfirm"),
+          accent: "danger",
+          small: true,
+          onPress: () => {
             void deleteEntry(entry)
-          })}
-        />,
+          },
+        }),
       )
     }
     return (
@@ -605,9 +607,9 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
         justify="between"
         gap={8}
         pad={10}
-        radius={6}
+        radius={8}
         fill="bg-base"
-        border="border-base"
+        border="border-weak"
       >
         <col key="copy" w="full" minW={0} gap={3}>
           <text size={13} weight="semibold" wrap lineHeight={18} dir="auto">
@@ -652,7 +654,7 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     const expanded = isExpanded(key)
     const count = group.sessions.length
     return (
-      <col key={`group:${key}`} w="full" radius={8} border="border-base">
+      <col key={`group:${key}`} w="full" radius={9} border="border-weak" clip={9}>
         <row
           key={`head:${key}`}
           w="full"
@@ -660,7 +662,6 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
           gap={8}
           px={12}
           py={8}
-          corners={expanded ? [8, 8, 0, 0] : [8, 8, 8, 8]}
           fill="surface-1"
           hover="surface-hover"
           cursor="pointer"
@@ -673,6 +674,7 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
           <icon size={12} color="icon-weak">
             {expanded ? "chevron-down" : "chevron-right"}
           </icon>
+          <icon size={14} color={style.color(kind === "favorites" ? "gold" : "slate")}>folder</icon>
           <col key="group-copy" grow={1} shrink minW={0} gap={2}>
             <text size={13} weight="semibold" truncate>
               {group.title}
@@ -691,7 +693,7 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
         </row>
         {expanded ? (
           <col key={`body:${key}`} w="full">
-            <divider color="border-base" />
+            <divider color="border-weak" />
             {groupCards(view, kind, group.sessions, narrow)}
           </col>
         ) : null}
@@ -702,10 +704,17 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
   function section(view: View, kind: Section, narrow: boolean): UiNode {
     const groups = kind === "favorites" ? favoriteGroups() : recentGroups()
     const title = I18n.T(kind === "favorites" ? "manager.favorites" : "manager.recent")
+    const total = groups.reduce((sum, group) => sum + group.sessions.length, 0)
+    const accent = kind === "favorites" ? "gold" : "slate"
     const children: (UiNode | null)[] = [
-      <text key="title" role="heading" size={14} weight="semibold" pb={2}>
-        {title}
-      </text>,
+      <row key="title" w="full" gap={8} align="center" px={12} py={9} radius={9}
+        fill={style.tint(accent)} border={style.edge(accent)}>
+        <icon size={15} color={style.color(accent)}>{kind === "favorites" ? "odm-star-solid" : "bullet-list"}</icon>
+        <text role="heading" size={13} weight="semibold" grow={1} shrink minW={0} truncate>
+          {title}
+        </text>
+        <text size={15} weight="semibold" tabular>{I18n.Number(total)}</text>
+      </row>,
     ]
     if (kind === "favorites") {
       if (groups.length === 0) {
@@ -786,17 +795,18 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
             void load()
           })}
         />
-        <button
-          key="clear"
-          text={I18n.T("manager.clear")}
-          variant="danger"
-          loading={clearBusy}
-          disabled={clearBusy || !builtIn}
-          help={builtIn ? undefined : I18n.T("manager.clearLocalOnly")}
-          onPress={view.Handler(() => {
-            void clearUnpinned()
+        <row key="clear-help" help={builtIn ? undefined : I18n.T("manager.clearLocalOnly")}>
+          {style.button(view, {
+            key: "clear",
+            text: I18n.T("manager.clear"),
+            accent: "danger",
+            loading: clearBusy,
+            disabled: clearBusy || !builtIn,
+            onPress: () => {
+              void clearUnpinned()
+            },
           })}
-        />
+        </row>
       </row>
     )
     const frame: UiBoxProps = { key: "toolbar", w: "full", gap: 10, px: 16, py: 10 }
@@ -862,7 +872,7 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     close: closeManager,
     render: (view, controls) => {
       const narrow = Layout.Narrow()
-      const version = `${changed.Version()}|${favorites.Version()}|${editor.Version()}|${narrow}|${currentServer(Servers)}`
+      const version = `${changed.Version()}|${favorites.Version()}|${editor.Version()}|${narrow}|${currentServer(Servers)}|${style.version()}`
       return view.Memo("manager", version, () => managerDialog(view, narrow, controls))
     },
   })
@@ -947,7 +957,7 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
       const total = sessionTotal
       return total && total.server === currentServer(Servers) ? I18n.T("manager.sessionCount", { count: total.count }) : undefined
     },
-    icon: "bullet-list",
+    icon: "bullet-list", accent: "slate",
     run: () => {
       if (hub.active() === "session-manager") closeManager()
       else openManager()

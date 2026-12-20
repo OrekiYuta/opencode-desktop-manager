@@ -2,6 +2,7 @@ import ui from "@opencode/ui"
 import type { RightPhraseMode, RightPhraseResult } from "../../src/right-phrase/types"
 import type { DialogHub } from "./dialog-hub"
 import { addSidebarAction, sidebarActionKey } from "./sidebar-action"
+import { createStyle } from "./style"
 import { currentServer, unwrapResponse } from "./util"
 
 const ID = "right-phrase"
@@ -16,17 +17,9 @@ export function setupRightPhrase(ctx: WindowContext, hub: DialogHub) {
   const load = System.RandomId()
   const changed = ctx.CreateSignal()
   const t = (key: string, args?: Record<string, number>) => I18n.T(`phrase.${key}`, args)
-  // Legacy accent (rgb 138 130 255) and its tints.
-  const ACCENT = ui.hex("#8A82FF")
-  const ACCENT_BORDER = ui.hex("#8A82FF73")
-  const ACCENT_STRONG = ui.hex("#8A82FFBF")
-  const ACCENT_FILL = ui.hex("#8A82FF0B")
+  const style = createStyle(ctx, changed)
   const CARD_BORDER = ui.hex("#8080803D")
   const CARD_FILL = ui.hex("#8080800D")
-  const ERROR_BORDER = ui.hex("#E65C5C80")
-  const ERROR_FILL = ui.hex("#E65C5C14")
-  const WARNING = ui.hex("#D69E2E")
-  const WARNING_BORDER = ui.hex("#D69E2E99")
   I18n.Changed.Connect(() => changed.Fire())
   editor.Changed.Connect(() => {
     // The field has no length limit of its own; keep the legacy textarea's maxlength.
@@ -172,8 +165,10 @@ export function setupRightPhrase(ctx: WindowContext, hub: DialogHub) {
       <col key="input-column" w={stacked ? "full" : "40%"} minW={stacked ? 0 : 300} shrink={!stacked} px={28} py={24}>
         <row key="tabs" role="group" label={t("mode")} w="full" gap={6} mb={22}>
           {(["say", "reply"] as const).map((id) => (
-            <button key={id} grow={1} w="50%" size="small" text={t(id)} variant={mode === id ? "contrast" : "neutral"}
-              disabled={!!active} onPress={view.Handler(() => switchMode(id))} />
+            mode === id
+              ? style.button(view, { key: id, grow: 1, w: "50%", small: true, accent: "pink", text: t(id), disabled: !!active, onPress: () => {} })
+              : <button key={id} grow={1} w="50%" size="small" text={t(id)} variant="neutral"
+                  disabled={!!active} onPress={view.Handler(() => switchMode(id))} />
           ))}
         </row>
         <text key="label" size={13} weight="semibold" tracking={-0.13} mb={9}>{say ? t("sayLabel") : t("replyLabel")}</text>
@@ -189,19 +184,17 @@ export function setupRightPhrase(ctx: WindowContext, hub: DialogHub) {
         {active ? (
           <button key="generate" w="full" mt={16} text={t("cancel")} variant="neutral" onPress={view.Handler(() => cancel(true))} />
         ) : (
-          <button key="generate" w="full" mt={16} text={say ? t("generateSay") : t("generateReply")} variant="contrast"
-            disabled={!editor.Text().trim()} onPress={view.Handler(generate)} />
+          style.button(view, { key: "generate", w: "full", mt: 16, accent: "pink", text: say ? t("generateSay") : t("generateReply"),
+            disabled: !editor.Text().trim(), onPress: generate })
         )}
         <row key="free" w="full" gap={7} align="start" mt={9}>
-          <box w={14} h={14} mt={1} center radius={7} border={WARNING_BORDER}>
-            <text size={9} weight="bold" color={WARNING} lineHeight={10}>!</text>
-          </box>
+          <icon size={14} color="status-warning">circle-exclamation</icon>
           <rich size={11} lineHeight={17} color="text-weak" grow={1} shrink minW={0} wrap>
             {[{ text: t("freeTitle"), color: "text-base", weight: "semibold" }, " ", t("freeBody")]}
           </rich>
         </row>
         {error ? (
-          <col key="error" role="alert" w="full" mt={12} px={12} py={10} radius={8} border={ERROR_BORDER} fill={ERROR_FILL}>
+          <col key="error" role="alert" w="full" mt={12} px={12} py={10} radius={8} border={style.edge("danger")} fill={style.tint("danger")}>
             <text size={12} lineHeight={18} wrap>{error}</text>
           </col>
         ) : null}
@@ -217,10 +210,10 @@ export function setupRightPhrase(ctx: WindowContext, hub: DialogHub) {
     const first = index === 0
     return (
       <row key={`option-${index}`} w="full" gap={14} align="center" wrap px={12} py={10} radius={9}
-        border={first ? ACCENT_BORDER : CARD_BORDER} fill={first ? ACCENT_FILL : CARD_FILL}>
+        border={first ? style.edge("pink") : CARD_BORDER} fill={first ? style.tint("pink") : CARD_FILL}>
         <col key="content" grow={1} shrink minW={240} gap={0}>
           <row key="label" gap={8} align="end">
-            <text size={11} weight="semibold" tracking={0.22}>{option.tone.toUpperCase()}</text>
+            <text size={11} weight="semibold" tracking={0.22} color={first ? style.color("pink") : undefined}>{option.tone.toUpperCase()}</text>
             <text size={11} mono color="text-weak">{`/${String(index + 1).padStart(2, "0")}`}</text>
           </row>
           <text key="english" size={14} lineHeight={22} mt={4} mb={2} selectable wrap>{option.english}</text>
@@ -257,7 +250,7 @@ export function setupRightPhrase(ctx: WindowContext, hub: DialogHub) {
           </col>
         ) : null}
         {result?.translation ? (
-          <frame key="translation" direction="col" w="full" pl={14} py={2} mb={16} border={ACCENT_STRONG} borderSides={[0, 0, 0, 2]}>
+          <frame key="translation" direction="col" w="full" pl={14} py={2} mb={16} border={style.color("pink")} borderSides={[0, 0, 0, 2]}>
             <text size={11} weight="semibold" tracking={0.33} color="text-weak">{t("translation").toUpperCase()}</text>
             <text size={14} lineHeight={22} mt={6} selectable wrap>{result.translation}</text>
           </frame>
@@ -269,8 +262,8 @@ export function setupRightPhrase(ctx: WindowContext, hub: DialogHub) {
         ) : null}
         {!active && !result && !error ? (
           <col key="empty" w="full" grow={1} minH={240} gap={14} center>
-            <box w={52} h={52} center radius={12} border={ACCENT_BORDER}>
-              <text size={12} weight="bold" mono color={ACCENT}>R/P</text>
+            <box w={52} h={52} center radius={12} fill={style.tint("pink")} border={style.edge("pink")}>
+              <icon size={22} color={style.color("pink")}>speech-bubble</icon>
             </box>
             <text size={12} lineHeight={19} color="text-weak" textAlign="center" maxW={280} wrap>
               {say ? t("sayEmpty") : t("replyEmpty")}
@@ -310,9 +303,9 @@ export function setupRightPhrase(ctx: WindowContext, hub: DialogHub) {
 
   hub.onReplaced(ID, dismiss)
   ctx.AddDialog({ id: ID, size: "x-large", title: t("title"), onDismiss: dismiss,
-    render: (view) => view.Memo(ID, `${load}:${changed.Version()}:${editor.Version()}:${Layout.Narrow()}`, () => render(view)) })
+    render: (view) => view.Memo(ID, `${load}:${changed.Version()}:${editor.Version()}:${Layout.Narrow()}:${style.version()}`, () => render(view)) })
   ctx.AddCommand({ id: "open-right-phrase", title: t("open"), slash: { name: ID, arguments: true }, run: open })
-  addSidebarAction(ctx, hub, { id: ID, order: 20, icon: "speech-bubble", label: () => t("title"), run: () => {
+  addSidebarAction(ctx, hub, { id: ID, order: 20, icon: "speech-bubble", accent: "pink", label: () => t("title"), run: () => {
     if (Dialog.IsOpen(ID)) close()
     else open()
   } })

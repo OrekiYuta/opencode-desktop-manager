@@ -1,6 +1,7 @@
 import type { ModelProbeResult, ModelTarget } from "../../src/model-availability-tester/types"
 import type { DialogHub } from "./dialog-hub"
 import { addSidebarAction, sidebarActionKey } from "./sidebar-action"
+import { createStyle } from "./style"
 import { currentServer, unwrapResponse } from "./util"
 
 const ID = "model-availability-tester"
@@ -22,6 +23,7 @@ export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
   const editor = ctx.CreateEditor("")
   const load = System.RandomId()
   const history = Store.Value<Saved[]>("model-test-results", [])
+  const style = createStyle(ctx, changed)
   const t = (key: string, args?: Record<string, number>) => I18n.T(`tester.${key}`, args)
 
   let target: Target | undefined
@@ -217,7 +219,7 @@ export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
             changed.Fire()
           })}>
           <icon size={14} color="icon-weak">{open ? "chevron-down" : "chevron-right"}</icon>
-          <icon size={15} color="icon-base">cube</icon>
+          <icon size={15} color={style.color("blue")}>cube</icon>
           <text size={13} weight="semibold" grow={1} wrap>{group.name}</text>
           <text size={11} color="text-weak" tabular noWrap>{count}</text>
         </row>
@@ -226,6 +228,35 @@ export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
             {group.models.map((model, index) => modelRow(view, model, entries, server, index < columns))}
           </box>
         ) : null}
+      </col>
+    )
+  }
+
+  function summary(list: ModelTarget[], entries: Map<string, Saved>, server: string): UiNode {
+    let passed = 0
+    let failed = 0
+    for (const model of list) {
+      const saved = entries.get(resultKey(server, model.providerID, model.id))
+      if (saved?.status === "success") passed++
+      else if (saved) failed++
+    }
+    const untested = list.length - passed - failed
+    const latencies = list.map((model) => entries.get(resultKey(server, model.providerID, model.id)))
+      .filter((saved): saved is Saved => saved?.status === "success").map((saved) => saved.latency).sort((a, b) => a - b)
+    const median = latencies.length ? latencies[Math.floor((latencies.length - 1) / 2)] : undefined
+    return (
+      <col key="summary" w="full" gap={6} pt={2}>
+        <row key="hero" w="full" gap={8} align="end" wrap>
+          <text size={24} weight="semibold" lineHeight={28} tabular>{t("passedOf", { passed, total: list.length })}</text>
+          <text size={13} color="text-weak" pb={3}>{t("passedLabel")}</text>
+          {median !== undefined ? <text size={13} color="text-weak" tabular pb={3}>{`· ${duration(median)}`}</text> : null}
+        </row>
+        {style.split("split", [{ accent: "success", value: passed }, { accent: "danger", value: failed }, { accent: "none", value: untested }])}
+        {style.legend("legend", [
+          { accent: "success", text: t("summaryPassed", { count: passed }) },
+          { accent: "danger", text: t("summaryFailed", { count: failed }) },
+          { accent: "none", text: t("summaryUntested", { count: untested }) },
+        ])}
       </col>
     )
   }
@@ -262,7 +293,7 @@ export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
             <field key={SEARCH} editor={editor} grow={1} minW={160} shrink icon="magnifying-glass" clearable label={t("search")} placeholder={t("search")} />
             <button text={I18n.T("common.refresh")} disabled={loading || !!run} onPress={view.Handler(refresh)} />
           </row>
-          <text size={12} color="text-weak" wrap>{t("usage")}</text>
+          {models.length ? summary(visible, entries, server) : null}
           {loading ? <loader size={16} /> : null}
           {error ? <text role="alert" color="status-danger" wrap>{error}</text> : null}
           {run ? <text role="status" wrap>{t("progress", { done: run.done, total: run.total })}</text>
@@ -273,6 +304,10 @@ export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
               {groups.map((group) => providerGroup(view, group, entries, server, !!query, Layout.Narrow() ? 1 : 2))}
             </col>
           ) : null}
+          <row key="usage" w="full" gap={8} align="start" px={10} py={8} radius={8} fill={style.tint("blue")} border={style.edge("blue")}>
+            <icon size={14} color={style.color("blue")}>info</icon>
+            <text size={12} grow={1} shrink minW={0} wrap>{t("usage")}</text>
+          </row>
           {result ? (
             <text color={result.error ? "status-danger" : "text-weak"} wrap selectable>
               {`${I18n.Date(result.testedAt, "dateTime")} · ${result.error ?? duration(result.latency)}`}
@@ -284,8 +319,8 @@ export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
           {run ? <button text={t("cancel")} onPress={view.Handler(() => cancel(true))} /> : (
             <>
               <button text={t("testSelected")} disabled={loading || !choice} onPress={view.Handler(() => { if (choice) start([choice]) })} />
-              <button text={query ? t("testShown", { count: visible.length }) : t("testAll")} variant="contrast" disabled={loading || !visible.length}
-                onPress={view.Handler(() => start(query ? visible : models))} />
+              {style.button(view, { key: "test-all", accent: "blue", text: query ? t("testShown", { count: visible.length }) : t("testAll"),
+                disabled: loading || !visible.length, onPress: () => start(query ? visible : models) })}
             </>
           )}
           <button text={I18n.T("common.close")} onPress={view.Handler(close)} />
@@ -306,7 +341,7 @@ export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
   task.defer(badges)
   hub.onReplaced(ID, dismiss)
   ctx.AddDialog({ id: ID, title: t("title"), size: "x-large", onDismiss: dismiss,
-    render: (view) => view.Memo(ID, `${load}:${changed.Version()}:${editor.Version()}:${history.Version()}:${Layout.Narrow()}`, () => render(view)) })
+    render: (view) => view.Memo(ID, `${load}:${changed.Version()}:${editor.Version()}:${history.Version()}:${Layout.Narrow()}:${style.version()}`, () => render(view)) })
   ctx.AddCommand({ id: "open-model-tester", title: t("open"), keywords: "test enabled models latency", slash: { name: "test-models" }, run: open })
   // Enabled chat models across providers; the same model id offered by several providers counts once.
   let modelTotal: { server: string; count: number } | undefined
@@ -338,7 +373,7 @@ export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
   Servers.Changed.Connect(scheduleCount)
   task.defer(countModels)
 
-  addSidebarAction(ctx, hub, { id: ID, order: 10, icon: "flask", label: () => t("shortTitle"),
+  addSidebarAction(ctx, hub, { id: ID, order: 10, icon: "flask", accent: "blue", label: () => t("shortTitle"),
     summary: () => {
       changed.Version()
       return modelTotal && modelTotal.server === currentServer(Servers) ? t("modelCount", { count: modelTotal.count }) : undefined

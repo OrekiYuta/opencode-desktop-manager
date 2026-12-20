@@ -1,6 +1,7 @@
 import type { IcaProviderUsage, IcaUsageMode, IcaUsageResult } from "../../src/ica-usage/rpc"
 import type { DialogHub } from "./dialog-hub"
 import { addSidebarAction, sidebarActionKey } from "./sidebar-action"
+import { createStyle } from "./style"
 import {
   dateFormatter, displayedSpend, formatCredits, formatLocalDate, isApproximateWeek, numberFormatter, statusKey, usageSummary, usedPercent,
 } from "./shared/ica-usage-view"
@@ -12,6 +13,7 @@ const POLL_SECONDS = 60
 export function setupIcaUsage(ctx: WindowContext, hub: DialogHub): void {
   const { Dialog, I18n, Server } = ctx.services
   const changed = ctx.CreateSignal()
+  const style = createStyle(ctx, changed)
   const t = (key: string, args?: Record<string, string | number>) => I18n.T(`icaUsage.${key}`, args)
   const number = numberFormatter(I18n)
   const date = dateFormatter(I18n)
@@ -115,19 +117,22 @@ export function setupIcaUsage(ctx: WindowContext, hub: DialogHub): void {
 
     return (
       <col key={`provider-${usage.providerID}`} role="group" label={usage.name} grow={1} w="30%" minW={220}
-        gap={14} pad={14} radius={8} border="border-base">
+        gap={14} pad={14} radius={10} border="border-weak">
         <col key="head" w="full" gap={2}>
-          <text size={14} weight="semibold" wrap>{usage.name}</text>
+          <row key="name" gap={7} align="center">
+            <icon size={15} color={style.color("indigo")}>status</icon>
+            <text size={14} weight="semibold" wrap>{usage.name}</text>
+          </row>
           {muted("host", `${usage.instance} · ${usage.host}`)}
         </col>
         {status || usage.stale || usage.notice ? (
-          <col key="status" role="status" w="full" gap={4} pad={10} radius={6} fill="bg-base" border="border-base">
+          <col key="status" role="status" w="full" gap={4} pad={10} radius={8} fill={style.tint(status ? "danger" : "warning")} border={style.edge(status ? "danger" : "warning")}>
             {status ? <text key="error" size={12} color="status-danger-strong" wrap>{[I18n.T(status), retry].filter(Boolean).join(" ")}</text> : null}
             {usage.stale ? muted("stale", t("stale")) : null}
             {usage.notice === "probe_model_billed" ? muted("billed", t("notice.billed")) : null}
           </col>
         ) : null}
-        <col key="hero" w="full" gap={6}>
+        <col key="hero" w="full" gap={6} px={12} py={10} radius={9} fill={style.tint("indigo")} border={style.edge("indigo")}>
           <row key="hero-head" w="full" justify="between" gap={8}>
             <text size={12} color="text-weak">{heroLabel}</text>
             {percent !== undefined ? <text size={12} color="text-weak" tabular>{`${formatCredits(percent, number, 1)}%`}</text> : null}
@@ -156,7 +161,11 @@ export function setupIcaUsage(ctx: WindowContext, hub: DialogHub): void {
           {muted("models-title", `${t("freeModels")} (${usage.freeModels.length})`)}
           {usage.freeModels.length > 0 ? (
             <row key="chips" w="full" gap={6} wrap>
-              {usage.freeModels.map((model, index) => <badge key={`model-${index}`} text={model} variant="subtle" standard />)}
+              {usage.freeModels.map((model, index) => (
+                <box key={`model-${index}`} px={7} py={2} radius={5} fill={style.tint("indigo")} border={style.edge("indigo")}>
+                  <text size={11} weight="medium" color={style.color("indigo")} noWrap>{model}</text>
+                </box>
+              ))}
             </row>
           ) : muted("models-empty", t("unavailable"))}
         </col>
@@ -181,12 +190,12 @@ export function setupIcaUsage(ctx: WindowContext, hub: DialogHub): void {
             </row>
           ) : null}
           {failed ? (
-            <col key="failed" role="status" w="full" pad={10} radius={6} fill="bg-base" border="border-base">
+            <col key="failed" role="status" w="full" pad={10} radius={8} fill={style.tint("danger")} border={style.edge("danger")}>
               <text size={12} color="status-danger-strong" wrap>{t("error.generic")}</text>
             </col>
           ) : null}
           {result && providers.length === 0 ? (
-            <col key="empty" role="status" w="full" pad={10} radius={6} fill="bg-base" border="border-base">
+            <col key="empty" role="status" w="full" pad={10} radius={8} fill="surface-1" border="border-weak">
               <text size={12} wrap>{t("empty")}</text>
             </col>
           ) : null}
@@ -209,7 +218,7 @@ export function setupIcaUsage(ctx: WindowContext, hub: DialogHub): void {
     id: ID,
     title: t("title"),
     size: "x-large",
-    render: (view) => view.Memo(ID, `${changed.Version()}|${result?.fetchedAt ?? 0}|${loading}|${failed}`, () => render(view)),
+    render: (view) => view.Memo(ID, `${changed.Version()}|${result?.fetchedAt ?? 0}|${loading}|${failed}|${style.version()}`, () => render(view)),
     onDismiss: dismiss,
   })
   hub.onReplaced(ID, dismiss)
@@ -217,7 +226,7 @@ export function setupIcaUsage(ctx: WindowContext, hub: DialogHub): void {
   addSidebarAction(ctx, hub, {
     id: ID,
     order: 50,
-    icon: "status",
+    icon: "status", accent: "indigo",
     label: () => t("title"),
     summary: () => {
       changed.Version()

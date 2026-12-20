@@ -19,5 +19,5 @@ export function setupDockWindow(ctx: WindowContext, hub: DialogHub) {
   }
 
   ctx.AddCommand({ id: "dock-window", title: t("title"), description: t("description"), keywords: "move corner top left", run: dock })
-  addSidebarAction(ctx, hub, { id: "dock-window", order: 1, icon: "arrow-up", label: () => t("title"), run: dock })
+  addSidebarAction(ctx, hub, { id: "dock-window", order: 1, icon: "arrow-up", accent: "slate", label: () => t("title"), run: dock })
 }

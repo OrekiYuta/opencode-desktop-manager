@@ -1,5 +1,6 @@
 import type { DialogHub } from "./dialog-hub"
 import { addSidebarAction } from "./sidebar-action"
+import { createStyle, type Accent } from "./style"
 import { parseDate, unwrapResponse } from "./util"
 import { addWideDialog, type DialogControls } from "./wide-dialog"
 
@@ -57,6 +58,7 @@ export function setupWorkBuddy(ctx: WindowContext, hub: DialogHub): void {
   const Layout = ctx.GetService("Layout")
 
   const changed = ctx.CreateSignal()
+  const style = createStyle(ctx, changed)
   let result: SummaryResult | undefined
   let loading = false
   let failed = false
@@ -200,31 +202,17 @@ export function setupWorkBuddy(ctx: WindowContext, hub: DialogHub): void {
     if (hub.active() === "workbuddy-usage") hub.set(null)
   }
 
-  function meter(percent: number): UiNode {
+  function meter(percent: number, accent: Accent): UiNode {
     const value = Math.max(0, Math.min(100, percent))
     return (
-      <box key="meter" w="full" h={8} radius={4} fill="surface-3">
-        <box key="meter-fill" h={8} w={`${value}%`} radius={4} fill="accent" />
+      <box key="meter" w="full" h={6} radius={3} fill="surface-3">
+        <box key="meter-fill" h={6} w={`${value}%`} radius={3} fill={style.color(accent)} />
       </box>
     )
   }
 
-  function stat(key: string, label: string, value: string): UiNode {
-    return (
-      <col key={key} grow={1} w={140} minW={120} gap={4}>
-        <text size={12} color="text-weak" wrap>
-          {label}
-        </text>
-        <row key="value" gap={4} align="end" wrap>
-          <text size={18} weight="semibold" tabular wrap minW={0}>
-            {value}
-          </text>
-          <text size={11} color="text-weak" pb={2}>
-            {I18n.T("workbuddy.credits")}
-          </text>
-        </row>
-      </col>
-    )
+  function stat(key: string, label: string, value: string, accent: Accent): UiNode {
+    return style.stat({ key, accent, label, value, unit: I18n.T("workbuddy.credits") })
   }
 
   function rewardRow(packageInfo: CreditPackage, selected: "valid" | "expired", index: number): UiNode {
@@ -293,9 +281,9 @@ export function setupWorkBuddy(ctx: WindowContext, hub: DialogHub): void {
         mt={4}
         px={12}
         py={10}
-        radius={8}
+        radius={9}
         fill="bg-base"
-        border="border-base"
+        border="border-weak"
       >
         <col key="heading" gap={3}>
           <text size={13} weight="semibold" role="heading">
@@ -356,9 +344,12 @@ export function setupWorkBuddy(ctx: WindowContext, hub: DialogHub): void {
         : I18n.T("workbuddy.remainingUnavailable")
     return (
       <col key={`category:${kind}`} w="full" gap={6}>
-        <text size={13} weight="medium">
-          {label}
-        </text>
+        <row key="label" gap={6} align="center">
+          <box w={8} h={8} radius={2} fill={style.color(kind === "base" ? "orange" : "gold")} />
+          <text size={13} weight="medium">
+            {label}
+          </text>
+        </row>
         <row key="meta" w="full" justify="between" align="center" gap={6} wrap>
           <text size={12} color="text-weak" shrink minW={0} wrap>
             {timing}
@@ -368,7 +359,7 @@ export function setupWorkBuddy(ctx: WindowContext, hub: DialogHub): void {
           </text>
         </row>
         {percent !== null ? (
-          meter(percent)
+          meter(percent, kind === "base" ? "orange" : "gold")
         ) : (
           <text size={11} color="text-weaker" wrap>
             {I18n.T("workbuddy.usageUnavailable")}
@@ -397,14 +388,14 @@ export function setupWorkBuddy(ctx: WindowContext, hub: DialogHub): void {
         pad={16}
         radius={10}
         fill="surface-1"
-        border="border-base"
+        border="border-weak"
         role="group"
         label={name}
       >
         <row key="account-head" w="full" gap={10} align="center" justify="between" wrap>
           <row key="identity" grow={1} shrink minW={180} gap={10} align="center">
-            <box key="avatar" w={40} h={40} radius={10} fill="bg-base" border="border-base" center>
-              <icon size={19} color="accent">
+            <box key="avatar" w={40} h={40} radius={10} fill={style.tint("orange")} border={style.edge("orange")} center>
+              <icon size={19} color={style.color("orange")}>
                 {"brain"}
               </icon>
             </box>
@@ -447,18 +438,24 @@ export function setupWorkBuddy(ctx: WindowContext, hub: DialogHub): void {
             {I18n.T("workbuddy.totalRemaining")}
           </text>
         </row>
-        <row key="stats" w="full" gap={12} wrap>
-          {stat(
+        {style.split("split", [
+          { accent: "orange", value: account.baseCredits?.remaining ?? account.monthlyGrant ?? 0 },
+          { accent: "gold", value: account.rewardCredits?.remaining ?? account.bonusRewards ?? 0 },
+        ])}
+        {style.tray("stats", 2, [
+          stat(
             "base",
             I18n.T("workbuddy.planBase"),
             credits(account.baseCredits?.remaining ?? account.monthlyGrant),
-          )}
-          {stat(
+            "orange",
+          ),
+          stat(
             "reward",
             I18n.T("workbuddy.reward"),
             credits(account.rewardCredits?.remaining ?? account.bonusRewards),
-          )}
-        </row>
+            "gold",
+          ),
+        ])}
         <divider key="overview-divider" />
         <col key="overview" w="full" gap={12}>
           <text size={14} weight="semibold" role="heading">
@@ -547,27 +544,24 @@ export function setupWorkBuddy(ctx: WindowContext, hub: DialogHub): void {
             </text>
           ) : null}
         </col>
-        <button
-          key="checkin-all"
-          text={
-            checkingIn
-              ? I18n.T("workbuddy.checkingIn")
-              : allCheckedIn
-                ? I18n.T("workbuddy.allCheckedIn")
-                : I18n.T("workbuddy.checkinAll")
-          }
-          variant="neutral"
-          loading={checkingIn}
-          disabled={
+        {style.button(view, {
+          key: "checkin-all",
+          accent: "orange",
+          text: checkingIn
+            ? I18n.T("workbuddy.checkingIn")
+            : allCheckedIn
+              ? I18n.T("workbuddy.allCheckedIn")
+              : I18n.T("workbuddy.checkinAll"),
+          loading: checkingIn,
+          disabled:
             checkingIn ||
             loading ||
             allCheckedIn ||
-            !accounts.some((account) => account.checkedInToday === false)
-          }
-          onPress={view.Handler(() => {
+            !accounts.some((account) => account.checkedInToday === false),
+          onPress: () => {
             task.spawn(checkinAll)
-          })}
-        />
+          },
+        })}
         <button
           key="refresh"
           text={I18n.T("common.refresh")}
@@ -628,7 +622,7 @@ export function setupWorkBuddy(ctx: WindowContext, hub: DialogHub): void {
     close: closeWorkBuddy,
     render: (view, controls) => {
       const narrow = Layout.Narrow()
-      return view.Memo("workbuddy", `${changed.Version()}|${narrow}`, () =>
+      return view.Memo("workbuddy", `${changed.Version()}|${narrow}|${style.version()}`, () =>
         workBuddyDialog(view, narrow, controls),
       )
     },
@@ -637,7 +631,7 @@ export function setupWorkBuddy(ctx: WindowContext, hub: DialogHub): void {
   addSidebarAction(ctx, hub, {
     id: "workbuddy-usage",
     order: 70,
-    icon: "brain",
+    icon: "brain", accent: "orange",
     label: () => I18n.T("workbuddy.shortTitle"),
     summary: () => {
       changed.Version()
