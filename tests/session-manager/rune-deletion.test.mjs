@@ -46,6 +46,8 @@ function fixture({
       return { hex: (value) => value }
     },
     __rune_jsx: (kind, props, ...children) => ({ kind, props, children: children.flat(Infinity) }),
+    // The sidebar session count is scheduled work; these tests cover deletion only.
+    task: { defer() {}, delay: () => ({}), cancel() {}, wait: () => Promise.resolve() },
   })
 
   let active = null
@@ -85,6 +87,7 @@ function fixture({
     Toast: { Show: () => ({ Dismiss() {} }), Success() {}, Error: (message) => errors.push(message) },
     Layout: { Focus() {}, Narrow: () => false },
     Server: {
+      OnEvent: () => signal(),
       EncodeUri: encodeURIComponent,
       RequestAsync: async (method, path, _, { server }) => {
         requests.push({ method, path, server })
@@ -102,6 +105,7 @@ function fixture({
   module.exports.setupSessionManager({
     GetService: (name) => services[name],
     CreateSignal: signal,
+    Disposing: signal(),
     CreateEditor: () => ({
       Changed: signal(), KeyPressed: signal(), Version: () => 0, Focus() {}, Blur() {}, SetText() {},
     }),

@@ -899,10 +899,54 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     }
   }
 
+  // Root, unarchived sessions on the current server, as the manager lists them.
+  let sessionTotal: { server: string; count: number } | undefined
+  let counting = false
+  let recount = false
+  async function countSessions(): Promise<void> {
+    if (counting) { recount = true; return }
+    counting = true
+    try {
+      do {
+        recount = false
+        const server = currentServer(Servers)
+        try {
+          const all = await listAllSessions(server)
+          if (server === currentServer(Servers)) sessionTotal = { server, count: all.length }
+        } catch {
+          // Keep the last count; the manager reports its own load errors.
+        }
+        changed.Fire()
+      } while (recount)
+    } finally {
+      counting = false
+    }
+  }
+  let countTimer: TaskHandle | undefined
+  function scheduleCount(): void {
+    if (countTimer) task.cancel(countTimer)
+    countTimer = task.delay(2, () => {
+      countTimer = undefined
+      void countSessions()
+    })
+  }
+  Server.OnEvent("session.", { server: "*" }).Connect((event) => {
+    // Ignore the frequent updates of a running session; only additions and removals change the count.
+    if (/created|deleted|removed|archiv/.test(event.type)) scheduleCount()
+  })
+  Servers.Changed.Connect(scheduleCount)
+  ctx.Disposing.Connect(() => { if (countTimer) task.cancel(countTimer) })
+  task.defer(() => void countSessions())
+
   addSidebarAction(ctx, hub, {
     id: "session-manager",
     order: 30,
     label: () => I18n.T("manager.title"),
+    summary: () => {
+      changed.Version()
+      const total = sessionTotal
+      return total && total.server === currentServer(Servers) ? I18n.T("manager.sessionCount", { count: total.count }) : undefined
+    },
     icon: "bullet-list",
     run: () => {
       if (hub.active() === "session-manager") closeManager()
@@ -964,6 +1008,7 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
   ctx.AddSlot({
     id: "favorite",
     at: "session.header",
+    order: 10,
     render: (view, props) => {
       const id = props.sessionId
       if (!id) return null
