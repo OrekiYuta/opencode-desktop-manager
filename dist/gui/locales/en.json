@@ -302,6 +302,8 @@
   "tester.testAll": "Test all enabled",
   "tester.testShown.one": "Test {{count}} shown model",
   "tester.testShown.other": "Test {{count}} shown models",
+  "tester.modelCount.one": "{{count}} model",
+  "tester.modelCount.other": "{{count}} models",
   "tester.cancel": "Cancel tests",
   "tester.cancelled": "Tests cancelled. Completed results are kept.",
   "tester.loadError": "Could not load enabled models on this server.",

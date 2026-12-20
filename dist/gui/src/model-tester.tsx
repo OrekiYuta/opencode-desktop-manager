@@ -11,6 +11,7 @@ const MAX_RESULTS = 500
 type Target = ServerRequestOptions & { server: string }
 type Saved = ModelProbeResult & { server: string; providerID: string; modelID: string }
 type Run = { target: Target; total: number; done: number; pending: Set<string>; jobs: Set<string> }
+type ProviderGroup = { id: string; name: string; models: ModelTarget[] }
 
 const modelKey = (model: ModelTarget) => JSON.stringify([model.providerID, model.id])
 const resultKey = (server: string, provider: string, model: string) => JSON.stringify([server, provider, model])
@@ -30,6 +31,15 @@ export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
   let notice = ""
   let run: Run | undefined
   let generation = 0
+  const collapsed = new Set<string>()
+
+  function providerNames() {
+    const names = new Map<string, string>()
+    for (const entry of Models.List()) {
+      if (entry.providerName && !names.has(entry.providerId)) names.set(entry.providerId, entry.providerName)
+    }
+    return names
+  }
 
   function liveResults() {
     const now = System.Now()
@@ -112,6 +122,7 @@ export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
     selected = ""
     notice = ""
     loading = false
+    collapsed.clear()
     editor.SetText("")
     hub.set(ID)
     Dialog.Open(ID)
@@ -164,9 +175,78 @@ export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
     })
   }
 
+  function modelRow(view: View, model: ModelTarget, entries: Map<string, Saved>, server: string, index: number): UiNode {
+    const id = modelKey(model)
+    const saved = entries.get(resultKey(server, model.providerID, model.id))
+    const pending = !!run?.pending.has(id)
+    const status = pending ? t("pending") : saved?.status === "success" ? duration(saved.latency) : saved ? t("failed") : "—"
+    const color = pending ? "text-weak" : saved?.status === "success" ? "status-success" : saved ? "status-danger" : "text-weak"
+    const active = selected === id
+    return (
+      <frame key={id} direction="row" w="full" role="button" focusable label={`${model.name}, ${status}`}
+        selected={active} hover="surface-hover" press="surface-press"
+        px={12} py={7} gap={10} align="center"
+        border="border-weak" borderSides={[index === 0 ? 0 : 1, 0, 0, 0]}
+        onPress={view.Handler(() => {
+          selected = id
+          changed.Fire()
+        })}>
+        <col grow={1} shrink minW={0} gap={1}>
+          <text size={13} weight={active ? "medium" : "regular"} wrap>{model.name}</text>
+          {model.id !== model.name ? <text size={11} color="text-weak" wrap>{model.id}</text> : null}
+        </col>
+        <text size={12} color={color} tabular noWrap>{status}</text>
+      </frame>
+    )
+  }
+
+  function providerGroup(view: View, group: ProviderGroup, entries: Map<string, Saved>, server: string): UiNode {
+    const open = !collapsed.has(group.id)
+    const count = t("modelCount", { count: group.models.length })
+    return (
+      <col key={`group-${group.id}`} w="full" gap={4}>
+        <row w="full" role="button" focusable label={`${group.name}, ${count}`}
+          hover="surface-hover" press="surface-press"
+          px={6} py={5} gap={8} align="center" radius={7}
+          onPress={view.Handler(() => {
+            if (collapsed.has(group.id)) collapsed.delete(group.id)
+            else collapsed.add(group.id)
+            changed.Fire()
+          })}>
+          <icon size={14} color="icon-weak">{open ? "chevron-down" : "chevron-right"}</icon>
+          <icon size={15} color="icon-base">cube</icon>
+          <text size={13} weight="semibold" grow={1} wrap>{group.name}</text>
+          <text size={11} color="text-weak" tabular noWrap>{count}</text>
+        </row>
+        {open ? (
+          <col w="full" gap={0} radius={9} border="border-base" fill="surface-1" clip={9}>
+            {group.models.map((model, index) => modelRow(view, model, entries, server, index))}
+          </col>
+        ) : null}
+      </col>
+    )
+  }
+
   function render(view: View) {
     const query = editor.Text().trim().toLowerCase()
-    const visible = models.filter((model) => !query || `${model.providerID} ${model.name} ${model.id}`.toLowerCase().includes(query))
+    const names = providerNames()
+    const visible = models.filter((model) => {
+      if (!query) return true
+      const provider = names.get(model.providerID) ?? model.providerID
+      return `${model.providerID} ${provider} ${model.name} ${model.id}`.toLowerCase().includes(query)
+    })
+    const groups: ProviderGroup[] = []
+    const byProvider = new Map<string, ProviderGroup>()
+    for (const model of visible) {
+      let group = byProvider.get(model.providerID)
+      if (!group) {
+        group = { id: model.providerID, name: names.get(model.providerID) ?? model.providerID, models: [] }
+        byProvider.set(model.providerID, group)
+        groups.push(group)
+      }
+      group.models.push(model)
+    }
+    groups.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
     const entries = new Map(liveResults().map((item) => [resultKey(item.server, item.providerID, item.modelID), item]))
     const server = target?.server ?? ""
     const choice = visible.find((model) => modelKey(model) === selected)
@@ -186,24 +266,8 @@ export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
             : notice ? <text role="status" wrap>{notice}</text> : null}
           {!visible.length && !loading ? <text color="text-weak" wrap>{t("empty")}</text> : null}
           {visible.length ? (
-            <col key="odm-model-tester-rows" w="full" grow={1} minH={100} shrink scrollY>
-              <table w="full" compact stickyHeader striped selectedKey={selected}
-                columns={[
-                  { key: "name", title: t("model"), minW: 110 },
-                  { key: "provider", title: t("provider"), minW: 70 },
-                  { key: "status", title: t("status"), width: 108 },
-                ]}
-                rows={visible.map((model) => {
-                  const id = modelKey(model)
-                  const saved = entries.get(resultKey(server, model.providerID, model.id))
-                  const status = run?.pending.has(id) ? t("pending") : saved?.status === "success" ? duration(saved.latency) : saved ? t("failed") : "—"
-                  return { id, name: model.name, provider: model.providerID, status }
-                })}
-                onRowPress={view.Handler(({ key, index }) => {
-                  const model = typeof index === "number" ? visible[index] : undefined
-                  selected = model ? modelKey(model) : key ?? ""
-                  changed.Fire()
-                })} />
+            <col key="odm-model-tester-groups" w="full" grow={1} minH={100} shrink gap={10} scrollY px={1}>
+              {groups.map((group) => providerGroup(view, group, entries, server))}
             </col>
           ) : null}
           {result ? (
@@ -227,9 +291,13 @@ export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
     )
   }
 
-  editor.Changed.Connect(() => changed.Fire())
+  editor.Changed.Connect(() => {
+    collapsed.clear()
+    changed.Fire()
+  })
   history.Changed.Connect(badges)
   I18n.Changed.Connect(() => { badges(); changed.Fire() })
+  Models.Changed.Connect(() => changed.Fire())
   Servers.Changed.Connect(badges)
   App.RouteChanged.Connect(badges)
   // Opening the model picker wakes a dormant plugin through this signal.
