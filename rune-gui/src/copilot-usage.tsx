@@ -186,7 +186,7 @@ export function setupCopilotUsage(ctx: WindowContext, hub: DialogHub): void {
     const percent = usedPercentage(quota)
     const number = (value: number | null | undefined) => formatNumber(I18n, value, 2)
     const date = (value: string | null | undefined) => {
-      const ms = parseDate(I18n, value)
+      const ms = parseDate(value)
       return ms === undefined ? I18n.T("common.unavailable") : formatDate(I18n, ms)
     }
 

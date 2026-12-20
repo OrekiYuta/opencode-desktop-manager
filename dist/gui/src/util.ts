@@ -35,11 +35,7 @@ export function formatDate(
     : I18n.T("common.unavailable")
 }
 
-export function parseDate(I18n: I18nService, value: string | number | null | undefined): number | undefined {
-  if (value === null || value === undefined || value === "") return undefined
-  const ms = typeof value === "number" ? value : new Date(value).getTime()
-  return Number.isFinite(ms) ? ms : undefined
-}
+export { parseDate } from "./shared/parse-date"
 
 export function updatedDescription(I18n: I18nService, timestamp?: number): string {
   if (!timestamp || !Number.isFinite(timestamp)) return I18n.T("manager.notLoaded")

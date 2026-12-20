@@ -70,7 +70,7 @@ export function setupWorkBuddy(ctx: WindowContext, hub: DialogHub): void {
   }
 
   function expiry(value: string | number | null | undefined): string {
-    const ms = parseDate(I18n, value)
+    const ms = parseDate(value)
     return ms === undefined ? I18n.T("workbuddy.expiresUnavailable") : I18n.Date(ms, "dateTime")
   }
 

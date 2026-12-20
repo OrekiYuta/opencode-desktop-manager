@@ -236,8 +236,6 @@
   "diagnostics.back": "Back to requests",
   "diagnostics.attempt": "Attempt {{count}} · {{status}}",
   "diagnostics.retryDelay": "Retry delay: {{duration}}",
-  "diagnostics.primary": "Primary",
-  "diagnostics.compaction": "Compaction",
   "diagnostics.titleRequest": "Title",
   "diagnostics.generate": "Generate",
 
@@ -295,7 +293,6 @@
   "tester.search": "Find a model or provider",
   "tester.usage": "Tests send a short prompt and may use provider credits. Results appear in the model picker for 24 hours.",
   "tester.model": "Model",
-  "tester.provider": "Provider",
   "tester.status": "Status",
   "tester.pending": "Testing…",
   "tester.failed": "Failed",
