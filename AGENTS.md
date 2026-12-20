@@ -9,8 +9,9 @@ The GUI is a Rune Psychoscript `plugin.toml` plugin for OpenCode Desktop 2.6.4+
 
 - Develop each feature on its own branch named `feature/rune-gui/<name>`, created from
   `main` (for example `feature/rune-gui/dock-window`).
-- When the feature is verified, merge it into `main` with `git merge --no-ff`, push
-  `origin/main`, then delete the feature branch locally and on `origin`.
+- When the feature is verified, merge it into `main` with `git merge --no-ff` and push
+  `origin/main`. Keep the feature branch locally and on `origin` after merging; never delete
+  branches.
 - `archive/*` branches are read-only history. Never commit to, rebase, or delete them:
   - `archive/opencode-2.5.0-electron/<name>` — the legacy Electron plugin's feature branches.
   - `archive/rune-gui-migration` — the branch that rewrote the GUI for Rune.
