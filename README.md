@@ -29,6 +29,7 @@ The GUI is a Rune GUI plugin (`rune-gui/`, packaged as `dist/gui/`). The server 
 - **Model Availability Tester** — Test enabled chat models and show their latency or failure
   in the model picker for 24 hours.
 - **ICA Usage** — Track the weekly spend of each ICA API key from the sidebar.
+- **Dock Window** — Move the window to the top-left corner of the main display (macOS).
 - **New Window** — Open another blank window from the bottom of the sidebar.
 - **Open session in a new window** — Open the current session in a new window. On macOS one
   click opens the window; elsewhere, open it with File → New Window.
@@ -43,8 +44,6 @@ The GUI is a Rune GUI plugin (`rune-gui/`, packaged as `dist/gui/`). The server 
 - **Request Diagnostics** — Per-session request diagnostics service and RPCs.
 - **WorkBuddy** — Account auth/provider integration and usage RPCs.
 
-The legacy **Dock Window** feature is not available in the Rune GUI. OpenCode Desktop 2.6.4
-does not let plugins move or resize its main windows.
 
 ## Installation
 
@@ -192,6 +191,13 @@ Options (in the plugin's `options` object):
   "providers": ["<provider-id>"]
 }
 ```
+
+## Dock a window
+
+On macOS, click **Dock Window** at the bottom of the sidebar, or run the **Dock Window**
+command, to move the window to the top-left corner of the main display without resizing it.
+OpenCode Desktop doesn't let plugins move its windows, so the plugin asks System Events; the
+first time, macOS asks to let OpenCode control System Events.
 
 ## Open a session in a new window
 

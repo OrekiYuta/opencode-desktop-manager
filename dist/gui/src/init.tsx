@@ -1,6 +1,7 @@
 import plugin from "@opencode/plugin"
 import { createDialogHub } from "./dialog-hub"
 import { setupCopilotUsage } from "./copilot-usage"
+import { setupDockWindow } from "./dock-window"
 import { setupIcaUsage } from "./ica-usage"
 import { setupModelTester } from "./model-tester"
 import { setupNewWindow } from "./new-window"
@@ -21,4 +22,5 @@ export default plugin.defineWindow((ctx) => {
   setupModelTester(ctx, hub)
   setupIcaUsage(ctx, hub)
   setupNewWindow(ctx, hub)
+  setupDockWindow(ctx, hub)
 })

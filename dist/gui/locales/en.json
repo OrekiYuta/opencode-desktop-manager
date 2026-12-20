@@ -314,6 +314,10 @@
   "tester.progress": "Testing… {{done}} / {{total}}",
   "tester.finished": "{{passed}} of {{total}} model tests succeeded.",
 
+  "dock.title": "Dock Window",
+  "dock.description": "Move this window to the top-left corner of the main display",
+  "dock.failed": "Could not move this window to the screen corner.",
+
   "window.new": "New Window",
   "window.newDescription": "Open another window to use two sessions side by side",
   "window.session": "Open session in a new window",
