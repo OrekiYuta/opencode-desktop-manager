@@ -14,6 +14,7 @@ export function setupNewWindow(ctx: WindowContext, hub: DialogHub) {
   const handoff = Store.Memory<WindowHandoff | null>("new-window-handoff", null)
   const t = (key: string) => I18n.T(`window.${key}`)
   const shortcut = App.Platform === "macos" ? "⇧⌘N" : "Ctrl+Shift+N"
+  const load = System.RandomId()
   let windowStartedAt = System.Now()
   let queued: ToastHandle | undefined
   let sent: string | undefined
@@ -98,15 +99,40 @@ export function setupNewWindow(ctx: WindowContext, hub: DialogHub) {
   ctx.AddSlot({
     id: "new-window",
     at: "session.header",
-    order: 30,
+    order: 5,
     render(view, props) {
       const { sessionId } = props
       if (!sessionId) return null
       const server = props.server ?? currentServer(Servers)
-      const label = t("session")
-      return view.Memo("open-session-in-new-window", `${server}:${sessionId}:${label}`, () => (
-        <iconButton key="odm-new-window" icon="square-arrow-top-right" label={label} help={label} size="small"
-          onPress={view.Handler(() => openInNewWindow(server, sessionId))} />
+      const label = t("new")
+      const hint = t("session")
+      return view.Memo("open-session-in-new-window", `${load}|${server}|${sessionId}|${props.compact ?? false}|${label}|${hint}`, () => (
+        <row
+          key="odm-new-window"
+          role="button"
+          label={hint}
+          help={hint}
+          minH={28}
+          align="center"
+          gap={6}
+          px={8}
+          radius={6}
+          fill="bg-base"
+          border="border-base"
+          hover="surface-hover"
+          press="surface-press"
+          focusable
+          onPress={view.Handler(() => openInNewWindow(server, sessionId))}
+        >
+          <icon size={16} color="icon-base">
+            square-arrow-top-right
+          </icon>
+          {props.compact ? null : (
+            <text size={12} weight="medium" noWrap>
+              {label}
+            </text>
+          )}
+        </row>
       ))
     },
   })
