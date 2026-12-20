@@ -1008,7 +1008,7 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
   ctx.AddSlot({
     id: "favorite",
     at: "session.header",
-    order: 10,
+    order: 11,
     render: (view, props) => {
       const id = props.sessionId
       if (!id) return null

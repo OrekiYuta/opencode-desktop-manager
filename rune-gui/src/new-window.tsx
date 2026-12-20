@@ -99,7 +99,7 @@ export function setupNewWindow(ctx: WindowContext, hub: DialogHub) {
   ctx.AddSlot({
     id: "new-window",
     at: "session.header",
-    order: 5,
+    order: 10,
     render(view, props) {
       const { sessionId } = props
       if (!sessionId) return null
