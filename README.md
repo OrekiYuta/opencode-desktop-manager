@@ -1,10 +1,10 @@
 # opencode-desktop-manager
 
-Personal enhancements for OpenCode Desktop. This Rune branch targets **OpenCode Desktop 2.6.4 or later** (GUI contract 1.22).
+Personal enhancements for OpenCode Desktop. The Rune GUI targets **OpenCode Desktop 2.6.4 or
+later** (GUI contract 1.22).
 
-This branch (`feature/rune-gui`) replaces the legacy SolidJS GUI with a Rune GUI plugin
-(`rune-gui/`, packaged as `dist/gui/`). The server bundle in `dist/index.js` remains
-available for existing server modules.
+The GUI is a Rune GUI plugin (`rune-gui/`, packaged as `dist/gui/`). The server bundle in
+`dist/index.js` remains available for existing server modules.
 
 ## Features
 
@@ -57,7 +57,7 @@ Add the repository directly to your OpenCode configuration. In your global
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
     {
-      "package": "github:OrekiYuta/opencode-desktop-manager#feature/rune-gui",
+      "package": "github:OrekiYuta/opencode-desktop-manager",
       "options": {
         "timeoutMs": 40000,
         "route": "conversation"
@@ -70,11 +70,9 @@ Add the repository directly to your OpenCode configuration. In your global
 Or install via OpenCode CLI:
 
 ```sh
-opencode plugin add github:OrekiYuta/opencode-desktop-manager#feature/rune-gui
+opencode plugin add github:OrekiYuta/opencode-desktop-manager
 ```
 
-Windows users who want the stable GUI should keep using
-`github:OrekiYuta/opencode-desktop-manager` (without the branch suffix).
 
 ### Method 2: Local Directory
 

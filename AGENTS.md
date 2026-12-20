@@ -4,16 +4,12 @@ Instructions for agents working on this repository. Follow them for every featur
 
 ## Branch and release policy
 
-This branch is `feature/rune-gui`, which rewrites the GUI in the Rune Psychoscript
-`plugin.toml` format for OpenCode Desktop 2.6.4+ (contract 1.22). Do not merge it into `main` as part of
-normal work on this branch; push to `feature/rune-gui`.
+The GUI is a Rune Psychoscript `plugin.toml` plugin for OpenCode Desktop 2.6.4+
+(contract 1.22). `main` is the released branch.
 
-- On this branch, the installed macOS plugin config uses
-  `github:OrekiYuta/opencode-desktop-manager#feature/rune-gui`.
-- Windows and `main` stay on the published package
+- Work on `main` and push to `origin/main`.
+- The installed plugin config uses the published package
   `github:OrekiYuta/opencode-desktop-manager`.
-- When this branch is later merged into `main`, update this guide and the README back to the
-  main-only workflow.
 
 ## Development Workflow
 
@@ -97,20 +93,20 @@ style(session-manager): clarify project and session hierarchy
 - Write the summary in the imperative mood, lowercase, with no trailing period.
 - Keep the subject short; put details in the body when needed.
 - Stage only the files that belong to the change.
-- Push to `origin/feature/rune-gui` with the repository's existing credentials. Do not
-  rewrite the remote URL to embed a token.
+- Push to `origin/main` with the repository's existing credentials. Do not rewrite the
+  remote URL to embed a token.
 
 ### 4. Finish the release
 
 Pushing is not the end of the task. After the push succeeds:
 
-1. Restore the plugin entry in `~/.config/opencode/opencode.jsonc` to the branch package:
-   `github:OrekiYuta/opencode-desktop-manager#feature/rune-gui`.
+1. Restore the plugin entry in `~/.config/opencode/opencode.jsonc` to the published package:
+   `github:OrekiYuta/opencode-desktop-manager`.
 2. Refresh the installed plugin (use the OpenCode Desktop bundled CLI if `opencode` on
    PATH is older than the app):
 
    ```sh
-   opencode plugin update "github:OrekiYuta/opencode-desktop-manager#feature/rune-gui"
+   opencode plugin update "github:OrekiYuta/opencode-desktop-manager"
    ```
 
 3. Confirm the working tree is clean and the local config no longer points at a
