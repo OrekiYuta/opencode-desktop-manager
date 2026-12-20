@@ -29,6 +29,7 @@ The GUI is a Rune GUI plugin (`rune-gui/`, packaged as `dist/gui/`). The server 
 - **Model Availability Tester** — Test enabled chat models and show their latency or failure
   in the model picker for 24 hours.
 - **ICA Usage** — Track the weekly spend of each ICA API key from the sidebar.
+- **New Window** — Open another blank window from the bottom of the sidebar.
 - **Open session in a new window** — Open the current session in a new window. On macOS one
   click opens the window; elsewhere, open it with File → New Window.
 
@@ -193,6 +194,9 @@ Options (in the plugin's `options` object):
 ```
 
 ## Open a session in a new window
+
+Click **New Window** at the bottom of the sidebar, or run the **New Window** command, to open
+another blank window.
 
 Use the **Open session in a new window** button in the session header, or the command of the
 same name. On macOS the plugin chooses **File → New Window** for you through System Events and

@@ -1,4 +1,6 @@
+import type { DialogHub } from "./dialog-hub"
 import { HANDOFF_TTL, canReceiveHandoff, type WindowHandoff } from "./shared/window-handoff"
+import { addSidebarAction } from "./sidebar-action"
 import { currentServer } from "./util"
 
 // Press the menu item with the ⇧⌘N shortcut, so a localized title still matches.
@@ -25,7 +27,7 @@ end tell`
  * Queue the session in process memory shared by every window, then open a window with the app's
  * native New Window menu item. The new window opens the queued session.
  */
-export function setupNewWindow(ctx: WindowContext) {
+export function setupNewWindow(ctx: WindowContext, hub: DialogHub) {
   const { App, I18n, Process, Servers, Sessions, Store, System, Tabs, Toast } = ctx.services
   if (App.Platform === "web") return
   const handoff = Store.Memory<WindowHandoff | null>("new-window-handoff", null)
@@ -65,6 +67,13 @@ export function setupNewWindow(ctx: WindowContext) {
       if (handoff.Get()?.token !== token) return
       handoff.Set(null)
       Toast.Info(t("expired"))
+    })
+  }
+
+  /** A blank window, like the app's File → New Window. */
+  function openBlankWindow() {
+    task.spawn(async () => {
+      if (!(await clickNewWindow())) Toast.Info(I18n.T("window.nativeHint", { shortcut }))
     })
   }
 
@@ -108,6 +117,14 @@ export function setupNewWindow(ctx: WindowContext) {
       if (session) openInNewWindow(session.serverId ?? currentServer(Servers), session.id)
     },
   })
+  ctx.AddCommand({
+    id: "new-window",
+    title: t("new"),
+    description: t("newDescription"),
+    keywords: "new window side by side",
+    run: openBlankWindow,
+  })
+  addSidebarAction(ctx, hub, { id: "new-window", order: 2, icon: "grid-plus", label: () => t("new"), run: openBlankWindow })
   ctx.AddSlot({
     id: "new-window",
     at: "session.header",
