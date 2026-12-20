@@ -4,7 +4,7 @@ import { dirname, join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const source = fileURLToPath(new URL("./", import.meta.url))
-const output = fileURLToPath(new URL("../dist/gui/", import.meta.url))
+const output = fileURLToPath(new URL("../../dist/gui/", import.meta.url))
 const roots = ["src", "locales", "icons", "plugin.toml"]
 
 async function collect(path, files) {
@@ -47,5 +47,5 @@ if (process.argv.includes("--watch")) {
       pending = pending.then(copyGui).catch((error) => console.error(error))
     }, 100)
   })
-  console.log("watching rune-gui")
+  console.log("watching src/gui")
 }

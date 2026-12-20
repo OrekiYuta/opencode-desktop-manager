@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { testSingleModel } from "../../src/model-availability-tester/tester.ts"
-import { ModelTesterRpc, setupModelTesterRpc } from "../../src/model-availability-tester/rpc.ts"
+import { testSingleModel } from "../../src/server/model-availability-tester/tester.ts"
+import { ModelTesterRpc, setupModelTesterRpc } from "../../src/server/model-availability-tester/rpc.ts"
 
 const JOB = "0b8f3a52-7f3e-4b7b-9a0e-2a4f7ed0c111"
 const model = { id: "gpt-4o", providerID: "openai", name: "GPT-4o" }

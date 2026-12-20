@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { setupWorkBuddyProviders } from "../../src/workbuddy/provider.ts"
-import { assignWorkBuddyProviderIds, readWorkBuddyProviderIds } from "../../src/workbuddy/identity.ts"
+import { setupWorkBuddyProviders } from "../../src/server/workbuddy/provider.ts"
+import { assignWorkBuddyProviderIds, readWorkBuddyProviderIds } from "../../src/server/workbuddy/identity.ts"
 
 const origin = "https://workbuddy.invalid"
 const connection = (id) => ({ type: "credential", id, label: id, method: "key" })

@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { RequestDiagnosticsService } from "../../src/request-diagnostics/service.ts"
+import { RequestDiagnosticsService } from "../../src/server/request-diagnostics/service.ts"
 
 function createHarness() {
   const hooks = new Map()

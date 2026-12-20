@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { kindKey, latestAttempt, requestAttempts, requestState } from "../../rune-gui/src/shared/request-diagnostics-view.ts"
+import { kindKey, latestAttempt, requestAttempts, requestState } from "../../src/gui/src/shared/request-diagnostics-view.ts"
 
 const base = { id: "r1", sessionID: "s1", startTime: 1_000, model: { provider: "p", id: "m" }, kind: "primary", attempt: 1 }
 

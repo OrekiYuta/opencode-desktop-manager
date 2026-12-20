@@ -11,11 +11,11 @@
     "dist"
   ],
   "scripts": {
-    "compile:gui": "node rune-gui/build.mjs",
-    "compile:server": "esbuild src/index.ts --bundle --format=esm --platform=node --target=es2022 --external:@opencode/plugin --outfile=dist/index.js",
+    "compile:gui": "node src/gui/build.mjs",
+    "compile:server": "esbuild src/server/index.ts --bundle --format=esm --platform=node --target=es2022 --external:@opencode/plugin --outfile=dist/index.js",
     "compile": "npm run compile:gui && npm run compile:server",
-    "dev": "node rune-gui/build.mjs --watch",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p rune-gui/tsconfig.json",
+    "dev": "node src/gui/build.mjs --watch",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p src/gui/tsconfig.json",
     "test": "node --test \"tests/**/*.test.mjs\""
   },
   "dependencies": {

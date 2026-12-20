@@ -3,8 +3,8 @@ import assert from "node:assert/strict"
 import {
   IcaUsageService, chooseProbeModel, fingerprint, icaEndpoint, parseIcaUsageOptions, parseModelInfo, parseModelList,
   parseSpend, shortLabels, PROBE_INTERVAL_MS, OPEN_MAX_AGE_MS, STATE_KEY, MODELS_KEY,
-} from "../../src/ica-usage/service.ts"
-import { IcaUsageRpc } from "../../src/ica-usage/rpc.ts"
+} from "../../src/server/ica-usage/service.ts"
+import { IcaUsageRpc } from "../../src/server/ica-usage/rpc.ts"
 
 const KEY_A = "sk-ica-secret-key-a-000000"
 const KEY_B = "sk-ica-secret-key-b-111111"

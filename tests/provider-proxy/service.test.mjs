@@ -8,9 +8,9 @@ import { execFileSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ProviderProxyService, DEFAULT_PROXY_URL } from "../../src/provider-proxy/service.ts"
-import { parseProxyUrl, parseTarget, ProviderProxyRelay } from "../../src/provider-proxy/relay.ts"
-import { ProviderProxyRpc } from "../../src/provider-proxy/rpc.ts"
+import { ProviderProxyService, DEFAULT_PROXY_URL } from "../../src/server/provider-proxy/service.ts"
+import { parseProxyUrl, parseTarget, ProviderProxyRelay } from "../../src/server/provider-proxy/relay.ts"
+import { ProviderProxyRpc } from "../../src/server/provider-proxy/rpc.ts"
 
 const listen = (server) => new Promise((resolve) => server.listen(0, "127.0.0.1", resolve))
 const close = (server) => new Promise((resolve) => server.close(resolve))

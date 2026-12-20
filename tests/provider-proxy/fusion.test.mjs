@@ -5,12 +5,12 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { build } from "esbuild"
-import { ProviderProxyService } from "../../src/provider-proxy/service.ts"
+import { ProviderProxyService } from "../../src/server/provider-proxy/service.ts"
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const temp = await mkdtemp(path.join(tmpdir(), "proxy-fusion-test-"))
 const bundle = path.join(temp, "fusion.mjs")
-await build({ entryPoints: [path.join(root, "src/github-copilot-fusion/index.ts")], bundle: true, format: "esm", platform: "node", target: "es2022", outfile: bundle, logLevel: "silent" })
+await build({ entryPoints: [path.join(root, "src/server/github-copilot-fusion/index.ts")], bundle: true, format: "esm", platform: "node", target: "es2022", outfile: bundle, logLevel: "silent" })
 const { createFusionPlugin } = await import(pathToFileURL(bundle).href)
 test.after(() => rm(temp, { recursive: true, force: true }))
 

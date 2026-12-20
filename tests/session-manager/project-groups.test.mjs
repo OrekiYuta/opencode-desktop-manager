@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { groupSessionsByProject } from "../../rune-gui/src/shared/project-groups.ts"
+import { groupSessionsByProject } from "../../src/gui/src/shared/project-groups.ts"
 
 const projects = {
   sidecar: [

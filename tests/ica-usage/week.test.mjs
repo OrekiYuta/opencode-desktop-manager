@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { applyObservation, currentWeek, parseProviderState, weekStart, WEEK_MS } from "../../src/ica-usage/week.ts"
+import { applyObservation, currentWeek, parseProviderState, weekStart, WEEK_MS } from "../../src/server/ica-usage/week.ts"
 
 const FP = "0123456789abcdef"
 const MONDAY = Date.UTC(2026, 11, 14) // Mon 2026-12-14 00:00Z

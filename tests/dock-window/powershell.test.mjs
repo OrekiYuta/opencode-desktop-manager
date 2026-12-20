@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { encodePowerShell } from "../../rune-gui/src/shared/powershell.ts"
+import { encodePowerShell } from "../../src/gui/src/shared/powershell.ts"
 
 const reference = (script) => Buffer.from(script, "utf16le").toString("base64")
 

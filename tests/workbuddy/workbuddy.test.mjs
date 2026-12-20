@@ -1,9 +1,8 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { WorkBuddyRpc } from "../../src/workbuddy/rpc.ts"
-import { formatCredits, formatCombinedBalance, formatExpiryDate } from "../../src/workbuddy/view.ts"
-import { decodeJwt, WorkBuddyService } from "../../src/workbuddy/service.ts"
-import { assignWorkBuddyProviderIds, workBuddyConnectionKey } from "../../src/workbuddy/identity.ts"
+import { WorkBuddyRpc } from "../../src/server/workbuddy/rpc.ts"
+import { decodeJwt, formatCombinedBalance, WorkBuddyService } from "../../src/server/workbuddy/service.ts"
+import { assignWorkBuddyProviderIds, workBuddyConnectionKey } from "../../src/server/workbuddy/identity.ts"
 
 function token(claims) {
   return `h.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.s`
@@ -50,19 +49,13 @@ test("WorkBuddyRpc definition allows unavailable values without weakening requir
   }
 })
 
-test("view formatting marks missing balances as unavailable rather than zero", () => {
-  assert.equal(formatCredits(1280), "1,280")
-  assert.equal(formatCredits(0), "0")
-  assert.equal(formatCredits(0.43), "0.43")
+test("combined balance marks missing balances as unavailable rather than zero", () => {
   assert.equal(formatCombinedBalance([{ totalCredits: 2053.93 }, { totalCredits: null }]), "2,053.93 / —")
-  assert.equal(formatCredits(null), "—")
-  assert.equal(formatCredits(undefined), "—")
+  assert.equal(formatCombinedBalance([{ totalCredits: 0 }, { totalCredits: 0.43 }]), "0 / 0.43")
 
   const accounts = [{ totalCredits: 1280 }, { totalCredits: 2150 }, { totalCredits: 500 }]
   assert.equal(formatCombinedBalance(accounts), "1,280 / 2,150 / 500")
   assert.equal(formatCombinedBalance([]), "")
-  assert.equal(formatExpiryDate("2027-01-02"), "2027-01-02")
-  assert.equal(formatExpiryDate(null), "N/A")
 })
 
 test("decodeJwt extracts payload claims safely", () => {

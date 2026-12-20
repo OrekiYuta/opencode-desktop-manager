@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { createWorkBuddyOAuthRegistration, setupWorkBuddyAuth } from "../../src/workbuddy/auth.ts"
+import { createWorkBuddyOAuthRegistration, setupWorkBuddyAuth } from "../../src/server/workbuddy/auth.ts"
 
 const origin = "https://codebuddy.invalid"
 const json = (body, status = 200) => Response.json(body, { status })

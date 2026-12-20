@@ -55,11 +55,6 @@
   "manager.close": "Close manager",
   "manager.sessions.one": "{{count}} session",
   "manager.sessions.other": "{{count}} sessions",
-  "manager.importLegacy": "Import legacy favorites",
-  "manager.importMissing": "No legacy favorites export found in this folder. Run the migration script described in the plugin README first.",
-  "manager.importDone": "Imported {{count}} legacy favorites. Existing favorites were kept.",
-  "manager.importFileKept": "Favorites merged, but the staged export could not be removed.",
-  "manager.importFailed": "Could not read the legacy favorites export.",
 
   "usage.title": "GitHub Copilot Usage",
   "usage.open": "Open GitHub Copilot Usage",

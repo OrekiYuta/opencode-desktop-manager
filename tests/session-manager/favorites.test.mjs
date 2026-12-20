@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { belongsToServer, findFavorite } from "../../rune-gui/src/shared/favorites.ts"
+import { belongsToServer, findFavorite } from "../../src/gui/src/shared/favorites.ts"
 
 const favorites = [
   { id: "old-session", title: "Existing pin" },

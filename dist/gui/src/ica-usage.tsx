@@ -1,4 +1,4 @@
-import type { IcaProviderUsage, IcaUsageMode, IcaUsageResult } from "../../src/ica-usage/rpc"
+import type { IcaProviderUsage, IcaUsageMode, IcaUsageResult } from "../../server/ica-usage/rpc"
 import type { DialogHub } from "./dialog-hub"
 import { addSidebarAction, sidebarActionKey } from "./sidebar-action"
 import { createStyle } from "./style"
