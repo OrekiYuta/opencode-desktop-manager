@@ -1,4 +1,5 @@
 import type { DiagnosticsSummaryResult, RequestDiagnosticsRecord } from "../../src/request-diagnostics/types"
+import { isRetrying, kindKey, latestAttempt, requestAttempts, requestState, type RequestState } from "./shared/request-diagnostics-view"
 import { currentServer, unwrapResponse } from "./util"
 
 const ID = "request-diagnostics"
@@ -84,36 +85,200 @@ export function setupRequestDiagnostics(ctx: WindowContext): void {
 
   function duration(ms?: number) {
     if (ms == null || !Number.isFinite(ms)) return "—"
-    return ms < 1_000 ? `${I18n.Number(ms)} ms` : `${I18n.Number(ms / 1_000, { maxFraction: 2 })} s`
+    return ms < 1_000 ? `${I18n.Number(ms)} ms` : `${I18n.Number(ms / 1_000, { maxFraction: 1 })} s`
   }
 
-  function status(record: RequestDiagnosticsRecord) {
-    return t(record.status === "pending" && record.retryDecision?.retry ? "retrying" : record.status)
+  function size(bytes?: number) {
+    if (bytes == null || !Number.isFinite(bytes)) return "—"
+    if (bytes < 1_024) return `${I18n.Number(bytes)} B`
+    if (bytes < 1_048_576) return `${I18n.Number(bytes / 1_024, { maxFraction: 1 })} KB`
+    return `${I18n.Number(bytes / 1_048_576, { maxFraction: 2 })} MB`
   }
 
-  function details(record: RequestDiagnosticsRecord) {
-    const attempts = record.attempts?.length ? record.attempts : [{
-      attempt: record.attempt, status: record.status, startTime: record.startTime,
-      durationMs: record.durationMs, error: record.error, http: record.http,
-      retry: record.retryDecision?.retry ? { delay: record.retryDecision.delay } : undefined,
-    }]
+  function time(ms?: number) {
+    return ms === undefined ? "—" : I18n.Date(ms, "time")
+  }
+
+  function http(info?: { status?: number; statusText?: string }) {
+    return info?.status === undefined ? "—" : `${info.status}${info.statusText ? ` ${info.statusText}` : ""}`
+  }
+
+  function kind(record: RequestDiagnosticsRecord) {
+    const key = kindKey(record.kind)
+    return key ? t(key) : record.kind
+  }
+
+  const STATE: Record<RequestState, { badge: "success" | "danger" | "warning" | "neutral"; color: Color }> = {
+    success: { badge: "success", color: "status-success" },
+    fail: { badge: "danger", color: "status-danger" },
+    retrying: { badge: "warning", color: "status-warning" },
+    pending: { badge: "neutral", color: "text-weaker" },
+  }
+
+  function stateBadge(state: RequestState, label = t(state)) {
+    return <badge text={label.toUpperCase()} variant={STATE[state].badge} />
+  }
+
+  function field(label: string, value: string, mono = false) {
     return (
-      <col w="full" gap={8} pad={10} radius={8} border="border-base">
-        <text weight="semibold" wrap>{`${record.model.provider} / ${record.model.id}`}</text>
-        <text color="text-weak" wrap>{`${t(record.kind === "title" ? "titleRequest" : record.kind)} · ${status(record)} · ${I18n.Date(record.startTime, "time")} · ${duration(record.durationMs)}`}</text>
-        {attempts.map((attempt) => (
-          <col key={`attempt:${attempt.attempt}`} w="full" gap={4} pad={8} fill="surface-1" radius={6}>
-            <text weight="medium" wrap>{t("attempt", { count: attempt.attempt, status: t(attempt.status) })}</text>
-            <text color="text-weak" wrap>{[
-              attempt.startTime !== undefined ? I18n.Date(attempt.startTime, "time") : undefined,
-              duration(attempt.durationMs),
-              attempt.http?.status !== undefined ? `HTTP ${attempt.http.status}` : undefined,
-              attempt.http?.requestSize !== undefined ? `${I18n.Number(attempt.http.requestSize)} B` : undefined,
-            ].filter(Boolean).join(" · ")}</text>
-            {attempt.error ? <text color="status-danger" selectable wrap>{attempt.error.message}</text> : null}
-            {attempt.retry ? <text color="text-weak" wrap>{t("retryDelay", { duration: duration(attempt.retry.delay) })}</text> : null}
+      <col key={label} minW={88} grow={1} gap={2}>
+        <text size={11} color="text-weak" noWrap>{label}</text>
+        <text size={12} mono={mono} tabular={mono} wrap selectable>{value}</text>
+      </col>
+    )
+  }
+
+  function fields(items: [string, string, boolean?][]) {
+    return <row w="full" gap={10} wrap>{items.map(([label, value, mono]) => field(label, value, mono))}</row>
+  }
+
+  function errorNote(error?: { type: string; message: string }) {
+    if (!error) return null
+    return (
+      <col w="full" gap={2} pad={8} radius={6} fill="status-danger-bg">
+        <text size={12} mono color="status-danger-strong" wrap selectable>{error.type}</text>
+        <text size={12} color="status-danger-strong" wrap selectable>{error.message}</text>
+      </col>
+    )
+  }
+
+  function note(icon: IconName, text: string, color: Color = "text-weak") {
+    return (
+      <row gap={6} align="center">
+        <icon size={14} color={color}>{icon}</icon>
+        <text size={12} color={color} wrap>{text}</text>
+      </row>
+    )
+  }
+
+  function attemptValue(record: RequestDiagnosticsRecord) {
+    const attempt = latestAttempt(record).attempt
+    if (isRetrying(record)) return t("attemptRetrying", { attempt })
+    return t("attemptOf", { attempt, total: Math.max(requestAttempts(record).length, attempt) })
+  }
+
+  function timelineItem(view: View, record: RequestDiagnosticsRecord, last: boolean) {
+    const state = requestState(record)
+    const attempt = latestAttempt(record)
+    return (
+      <row key={record.id} w="full" gap={10} align="stretch">
+        <col w={12} align="center">
+          <frame w={12} h={12} mt={14} radius={6} fill={STATE[state].color} />
+          {last ? null : <frame w={2} grow={1} mt={4} fill="border-weak" />}
+        </col>
+        <frame direction="col" grow={1} shrink minW={0} mb={10} gap={8} pad={10} radius={8}
+          role="button" focusable fill="surface-1" border="border-weak" borderWidth={1} hover="surface-hover" press="surface-press"
+          label={t("requestLabel", { status: t(state), time: time(record.startTime), model: record.model.id })}
+          onPress={view.Handler(() => { selected = record.id; changed.Fire() })}>
+          <row w="full" gap={8} align="center" justify="between">
+            <text size={12} mono tabular color="text-weak" noWrap>{time(record.startTime)}</text>
+            {stateBadge(state)}
+          </row>
+          {fields([
+            [t("field.model"), record.model.id],
+            [t("field.provider"), record.model.provider],
+            [t("field.kind"), kind(record)],
+            [t("field.duration"), duration(record.durationMs ?? attempt.durationMs), true],
+            [t("field.http"), http(attempt.http), true],
+            [t("field.size"), size(attempt.http?.requestSize), true],
+            [t("field.attempt"), attemptValue(record), true],
+          ])}
+          {isRetrying(record) ? note("refresh", t("nextAttempt", { duration: duration(record.retryDecision?.delay) }), "status-warning") : null}
+          {record.status === "fail" && record.retryDecision?.retry === false ? note("close", t("noRetry")) : null}
+          {record.status === "fail" || isRetrying(record) ? errorNote(record.error) : null}
+        </frame>
+      </row>
+    )
+  }
+
+  function outcome(record: RequestDiagnosticsRecord) {
+    const attempts = requestAttempts(record)
+    if (record.status === "fail") {
+      const failed = t("outcomeFailed", { count: attempts.length, duration: duration(record.durationMs) })
+      const wait = record.error?.retryAfterMs
+      return wait !== undefined ? `${failed} ${t("outcomeWait", { duration: duration(wait) })}` : failed
+    }
+    if (isRetrying(record)) return t("outcomeRetrying", { attempt: latestAttempt(record).attempt, duration: duration(record.retryDecision?.delay) })
+    if (record.status === "success" && attempts.length > 1) {
+      return t("outcomeRecovered", { attempt: latestAttempt(record).attempt, total: attempts.length })
+    }
+    return undefined
+  }
+
+  function section(title: string, body: UiNode) {
+    return (
+      <col key={title} w="full" gap={8}>
+        <text size={11} weight="semibold" color="text-weak">{title.toUpperCase()}</text>
+        {body}
+      </col>
+    )
+  }
+
+  function details(view: View, record: RequestDiagnosticsRecord) {
+    const state = requestState(record)
+    const attempts = requestAttempts(record)
+    const last = latestAttempt(record)
+    const result = outcome(record)
+    return (
+      <col w="full" gap={14}>
+        <row w="full" justify="start">
+          <button text={t("back")} icon="chevron-left" size="small" variant="outline"
+            onPress={view.Handler(() => { selected = undefined; changed.Fire() })} />
+        </row>
+        <col w="full" gap={4}>
+          <row w="full" gap={8} align="center">
+            <text size={12} mono tabular color="text-weak">{time(record.startTime)}</text>
+            {stateBadge(state)}
+          </row>
+          <text size={15} weight="semibold" wrap selectable>{`${record.model.id} · ${record.model.provider}`}</text>
+        </col>
+        {section(t("section.request"), fields([
+          [t("field.model"), record.model.id],
+          [t("field.provider"), record.model.provider],
+          [t("field.kind"), kind(record)],
+          [t(attempts.length > 1 ? "field.totalTime" : "field.duration"), duration(record.durationMs ?? last.durationMs), true],
+          [t("field.http"), http(last.http), true],
+          [t("field.size"), size(last.http?.requestSize), true],
+          [t("field.method"), last.http?.method ?? "—", true],
+          [t("field.attempts"), I18n.Number(attempts.length), true],
+          [t("field.agent"), record.agent ?? "—"],
+        ]))}
+        {section(t("section.attempts"), (
+          <col w="full" gap={8}>
+            {attempts.map((attempt, index) => {
+              const status: RequestState = attempt.status
+              return (
+                <col key={`attempt:${attempt.attempt}`} w="full" gap={8} pad={10} radius={8} fill="surface-1" border="border-weak">
+                  <row w="full" gap={8} align="center">
+                    <text size={13} weight="semibold" mono tabular>{`#${attempt.attempt}`}</text>
+                    {stateBadge(status, status === "pending" ? t("inProgress") : t(status))}
+                    <spacer />
+                    <text size={12} mono tabular color="text-weak">{http(attempt.http)}</text>
+                  </row>
+                  {fields([
+                    [t("field.duration"), duration(attempt.durationMs), true],
+                    [t("field.size"), size(attempt.http?.requestSize), true],
+                    [t("field.time"), attempt.startTime === undefined ? "—" : `${time(attempt.startTime)} → ${attempt.endTime === undefined ? "…" : time(attempt.endTime)}`, true],
+                  ])}
+                  {errorNote(attempt.error)}
+                  {attempt.retry ? note("refresh", attempt.retry.delay !== undefined
+                    ? t("retriedAfter", { duration: duration(attempt.retry.delay) }) : t("retried")) : null}
+                  {!attempt.retry && attempt.status === "fail" && index === attempts.length - 1 ? note("close", t("noRetry")) : null}
+                </col>
+              )
+            })}
           </col>
         ))}
+        {result ? section(t("section.outcome"), <text size={13} wrap selectable>{result}</text>) : null}
+      </col>
+    )
+  }
+
+  function count(label: string, value: number | undefined, color?: Color) {
+    return (
+      <col key={label} grow={1} minW={70} gap={2} px={12} py={8}>
+        <text size={12} color="text-weak" noWrap>{label}</text>
+        <text size={20} weight="bold" mono tabular color={color}>{value === undefined ? "—" : I18n.Number(value)}</text>
       </col>
     )
   }
@@ -123,45 +288,39 @@ export function setupRequestDiagnostics(ctx: WindowContext): void {
     const data = live ? summary : undefined
     const records = data?.records.filter((record) => filter === "all" || record.status === filter) ?? []
     const record = data?.records.find((item) => item.id === selected)
+    const counted = data && data.monitoring !== "unavailable"
     return (
       <col w="full" h="full" minH={0} gap={10} px={12} py={10}>
-        <row w="full" justify="between" gap={6} wrap>
-          <text size={14} weight="semibold">{t("title")}</text>
-          <row gap={6} wrap>
-            <button text={I18n.T("common.refresh")} size="small" disabled={!live || busy || confirming} onPress={view.Handler(() => { void read() })} />
-            <button text={t("clear")} size="small" variant="danger" disabled={!data?.records.length || busy || confirming} onPress={view.Handler(() => { void clear() })} />
-          </row>
-        </row>
-        <divider />
         {failed ? <text role="alert" color="status-danger" wrap>{t("loadError")}</text> : null}
-        {!live ? <text color="text-weak" wrap>{t("waiting")}</text> : null}
-        {live && busy && !data ? <loader size={16} /> : null}
-        {data && data.monitoring !== "active" ? <text color="status-warning" wrap>{t(data.monitoring)}</text> : null}
-        {data && data.monitoring !== "unavailable" ? (
-          <text color="text-weak" wrap>{t("summary", { total: data.totalCount, success: data.successCount, failed: data.failedCount })}</text>
-        ) : null}
         {record ? (
-          <col w="full" grow={1} minH={0} scrollY gap={8}>
-            <button text={t("back")} size="small" variant="ghost" onPress={view.Handler(() => { selected = undefined; changed.Fire() })} />
-            {details(record)}
-          </col>
+          <col w="full" grow={1} minH={0} scrollY>{details(view, record)}</col>
         ) : (
-          <col w="full" grow={1} minH={0} gap={8}>
+          <col w="full" grow={1} minH={0} gap={12}>
+            <row w="full" justify="between" align="start" gap={8} wrap>
+              <col grow={1} minW={180} gap={4}>
+                <text size={16} weight="semibold">{t("timeline")}</text>
+                <text size={12} color="text-weak" wrap>{t("note")}</text>
+              </col>
+              <row gap={6} wrap>
+                <button text={I18n.T("common.refresh")} size="small" variant="outline" disabled={!live || busy || confirming} onPress={view.Handler(() => { void read() })} />
+                <button text={t("clear")} size="small" variant="danger" disabled={!data?.records.length || busy || confirming} onPress={view.Handler(() => { void clear() })} />
+              </row>
+            </row>
+            {!live ? <text color="text-weak" wrap>{t("waiting")}</text> : null}
+            {data && data.monitoring !== "active" ? <text color="status-warning" wrap>{t(data.monitoring)}</text> : null}
+            <row w="full" radius={8} fill="surface-1" border="border-weak" wrap>
+              {count(t("total"), counted ? data.totalCount : undefined)}
+              {count(t("success"), counted ? data.successCount : undefined)}
+              {count(t("fail"), counted ? data.failedCount : undefined, "status-danger")}
+            </row>
             <segmented value={filter} showLabels items={(["all", "fail", "success"] as const).map((id) => ({ id, label: t(id) }))}
               onChange={view.Handler(({ value }) => {
                 if (value === "all" || value === "fail" || value === "success") { filter = value; changed.Fire() }
               })} />
-            <col w="full" grow={1} minH={0} gap={6} scrollY>
+            <col w="full" grow={1} minH={0} scrollY>
+              {live && busy && !data ? <loader size={16} /> : null}
               {data && !records.length ? <text color="text-weak" wrap>{t("empty")}</text> : null}
-              {records.map((item) => (
-                <row key={item.id} role="button" focusable w="full" gap={8} pad={8} radius={6} fill="surface-1" hover="surface-hover" wrap
-                  onPress={view.Handler(() => { selected = item.id; changed.Fire() })}>
-                  <text grow={1} minW={80} wrap>{item.model.id}</text>
-                  <text color={item.status === "fail" ? "status-danger" : item.status === "success" ? "status-success" : "text-weak"} wrap>
-                    {`${status(item)} · ${duration(item.durationMs)}`}
-                  </text>
-                </row>
-              ))}
+              {records.map((item, index) => timelineItem(view, item, index === records.length - 1))}
             </col>
           </col>
         )}
