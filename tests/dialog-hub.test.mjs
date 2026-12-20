@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { createDialogHub } from "../rune-gui/src/dialog-hub.ts"
+import { createDialogHub } from "../src/gui/src/dialog-hub.ts"
 
 function context() {
   let version = 0

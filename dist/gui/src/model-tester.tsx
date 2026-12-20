@@ -1,4 +1,4 @@
-import type { ModelProbeResult, ModelTarget } from "../../src/model-availability-tester/types"
+import type { ModelProbeResult, ModelTarget } from "../../server/model-availability-tester/types"
 import type { DialogHub } from "./dialog-hub"
 import { addSidebarAction, sidebarActionKey } from "./sidebar-action"
 import { createStyle } from "./style"

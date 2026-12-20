@@ -1,4 +1,4 @@
-import type { DiagnosticsSummaryResult, RequestDiagnosticsRecord } from "../../src/request-diagnostics/types"
+import type { DiagnosticsSummaryResult, RequestDiagnosticsRecord } from "../../server/request-diagnostics/types"
 import { isRetrying, kindKey, latestAttempt, requestAttempts, requestState, type RequestState } from "./shared/request-diagnostics-view"
 import { createStyle, type Accent } from "./style"
 import { currentServer, unwrapResponse } from "./util"

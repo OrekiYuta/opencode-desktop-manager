@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { generationJobs } from "../../src/generation/jobs.ts"
-import { safeGenerationError, withAbort } from "../../src/generation/abort.ts"
+import { generationJobs } from "../../src/server/generation/jobs.ts"
+import { safeGenerationError, withAbort } from "../../src/server/generation/abort.ts"
 
 const JOB = "0b8f3a52-7f3e-4b7b-9a0e-2a4f7ed0c111"
 const OTHER = "0b8f3a52-7f3e-4b7b-9a0e-2a4f7ed0c222"

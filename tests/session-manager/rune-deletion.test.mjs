@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url"
 import { build } from "esbuild"
 
 const { outputFiles } = await build({
-  entryPoints: [fileURLToPath(new URL("../../rune-gui/src/session-manager.tsx", import.meta.url))],
+  entryPoints: [fileURLToPath(new URL("../../src/gui/src/session-manager.tsx", import.meta.url))],
   bundle: true,
   write: false,
   format: "cjs",

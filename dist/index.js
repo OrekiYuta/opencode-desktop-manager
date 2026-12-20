@@ -1,10 +1,10 @@
-// src/index.ts
+// src/server/index.ts
 import { Plugin as Plugin2 } from "@opencode/plugin";
 
-// src/github-copilot-fusion/index.ts
+// src/server/github-copilot-fusion/index.ts
 import { Model, Plugin } from "@opencode/plugin";
 
-// src/github-copilot-fusion/creds.ts
+// src/server/github-copilot-fusion/creds.ts
 var COPILOT_INTEGRATION_ID = "github-copilot";
 var DEFAULT_BASE_URL = "https://api.githubcopilot.com";
 var HOSTNAME_RE = /^[a-z0-9.-]+$/i;
@@ -67,10 +67,10 @@ async function resolveCopilotCredentials(integration) {
   }
 }
 
-// src/github-copilot-fusion/router.ts
+// src/server/github-copilot-fusion/router.ts
 import { createHash } from "node:crypto";
 
-// src/github-copilot-fusion/cache.ts
+// src/server/github-copilot-fusion/cache.ts
 var LruMap = class extends Map {
   constructor(maxSize = 256) {
     super();
@@ -97,7 +97,7 @@ var LruMap = class extends Map {
   }
 };
 
-// src/github-copilot-fusion/tiers.ts
+// src/server/github-copilot-fusion/tiers.ts
 var FUSION_TIERS = [
   { variant: "standard", wire: "balance", effort: "low", label: "Fusion Standard" },
   { variant: "high", wire: "hydrafusion", fallbackWire: "intelligence", effort: "high", label: "Fusion High" },
@@ -139,7 +139,7 @@ function parseFusionMeta(payload) {
 }
 var COPILOT_API_VERSION = "2026-08-01";
 
-// src/github-copilot-fusion/wire.ts
+// src/server/github-copilot-fusion/wire.ts
 function wirePath(wire) {
   switch (wire) {
     case "responses":
@@ -164,7 +164,7 @@ function wireOfAnchor(anchor) {
   return "chat";
 }
 
-// src/github-copilot-fusion/auto.ts
+// src/server/github-copilot-fusion/auto.ts
 var ONE_HOUR_MS = 60 * 6e4;
 var META_TTL_MS = 6e4;
 var MAX_EXPIRY_MS = 25 * 60 * 6e4;
@@ -324,7 +324,7 @@ function describeError(error) {
   return String(error);
 }
 
-// src/github-copilot-fusion/router.ts
+// src/server/github-copilot-fusion/router.ts
 var FIVE_MINUTES_MS = 5 * 6e4;
 function hashPrompt(text) {
   try {
@@ -464,7 +464,7 @@ var FusionRouter = class _FusionRouter {
   }
 };
 
-// src/github-copilot-fusion/prompt.ts
+// src/server/github-copilot-fusion/prompt.ts
 var IMAGE_PART_TYPES = /* @__PURE__ */ new Set(["input_image", "image_url", "image"]);
 function textFromContentPart(part) {
   if (typeof part !== "object" || part === null) return "";
@@ -530,7 +530,7 @@ function extractPromptFromBody(body) {
   return null;
 }
 
-// src/github-copilot-fusion/rewrite.ts
+// src/server/github-copilot-fusion/rewrite.ts
 async function rewriteRequest(original, options) {
   let parsed = options.body;
   if (parsed === void 0) {
@@ -559,7 +559,7 @@ async function rewriteRequest(original, options) {
   };
 }
 
-// src/github-copilot-fusion/options.ts
+// src/server/github-copilot-fusion/options.ts
 var DEFAULTS = {
   route: "conversation",
   stripTemperature: true,
@@ -592,7 +592,7 @@ function parseFusionOptions(raw) {
   };
 }
 
-// src/github-copilot-fusion/sanitize.ts
+// src/server/github-copilot-fusion/sanitize.ts
 import { createHash as createHash2 } from "node:crypto";
 function sanitizeCallIds(body) {
   let changed = false;
@@ -638,7 +638,7 @@ function sanitizeCallIds(body) {
   return changed;
 }
 
-// src/github-copilot-fusion/index.ts
+// src/server/github-copilot-fusion/index.ts
 var PROVIDER_ID = "github-copilot";
 var MODEL_ID = "fusion";
 var PREFERRED_ANCHORS = ["gpt-6-luna", "gpt-6.1-sol", "gpt-6-terra", "gpt-6-astra", "gpt-6-sol", "gpt-5.4", "gpt-5.3-codex"];
@@ -915,7 +915,7 @@ var createFusionPlugin = (blockDirect = () => false) => Plugin.define({
 });
 var github_copilot_fusion_default = createFusionPlugin();
 
-// src/github-copilot-usage/rpc.ts
+// src/server/github-copilot-usage/rpc.ts
 import { Rpc } from "@opencode/plugin/rpc";
 var nullableNumber = { type: ["number", "null"] };
 var nullableBoolean = { type: ["boolean", "null"] };
@@ -991,7 +991,7 @@ var UsageRpc = Rpc.define({
   }
 });
 
-// src/github-copilot-usage/service.ts
+// src/server/github-copilot-usage/service.ts
 import { createHash as createHash3 } from "node:crypto";
 var CACHE_MS = 6e4;
 var REFRESH_INTERVAL_MS = 15e3;
@@ -1183,7 +1183,7 @@ var UsageService = class {
   }
 };
 
-// src/request-diagnostics/rpc.ts
+// src/server/request-diagnostics/rpc.ts
 import { Rpc as Rpc2 } from "@opencode/plugin/rpc";
 var DiagnosticsRpc = Rpc2.define({
   id: "request-diagnostics",
@@ -1352,7 +1352,7 @@ var DiagnosticsRpc = Rpc2.define({
   }
 });
 
-// src/request-diagnostics/service.ts
+// src/server/request-diagnostics/service.ts
 var MAX_RECORDS_PER_SESSION = 50;
 var RequestDiagnosticsService = class {
   recordsBySession = /* @__PURE__ */ new Map();
@@ -1599,7 +1599,7 @@ var RequestDiagnosticsService = class {
   }
 };
 
-// src/workbuddy/rpc.ts
+// src/server/workbuddy/rpc.ts
 import { Rpc as Rpc3 } from "@opencode/plugin/rpc";
 var creditSummarySchema = {
   type: "object",
@@ -1754,7 +1754,7 @@ var WorkBuddyRpc = Rpc3.define({
   }
 });
 
-// src/workbuddy/identity.ts
+// src/server/workbuddy/identity.ts
 import { createHash as createHash4 } from "node:crypto";
 var STORAGE_KEY = "workbuddy/provider-identities/v1";
 var queue = Promise.resolve();
@@ -1819,17 +1819,7 @@ async function readWorkBuddyProviderIds(storage, identities) {
   });
 }
 
-// src/workbuddy/view.ts
-function formatCredits(value) {
-  if (typeof value !== "number" || !Number.isFinite(value)) return "\u2014";
-  return new Intl.NumberFormat(void 0, { maximumFractionDigits: 6 }).format(value);
-}
-function formatCombinedBalance(accounts) {
-  if (!accounts.some((account) => account.totalCredits !== null)) return "";
-  return accounts.map((acc) => formatCredits(acc.totalCredits)).join(" / ");
-}
-
-// src/workbuddy/service.ts
+// src/server/workbuddy/service.ts
 var DEFAULT_ENV = {
   serverUrl: "https://copilot.tencent.com",
   domain: "www.codebuddy.cn"
@@ -2470,8 +2460,13 @@ var WorkBuddyService = class _WorkBuddyService {
     };
   }
 };
+function formatCombinedBalance(accounts) {
+  if (!accounts.some((account) => account.totalCredits !== null)) return "";
+  const credits = new Intl.NumberFormat(void 0, { maximumFractionDigits: 6 });
+  return accounts.map(({ totalCredits: value }) => typeof value === "number" && Number.isFinite(value) ? credits.format(value) : "\u2014").join(" / ");
+}
 
-// src/workbuddy/auth.ts
+// src/server/workbuddy/auth.ts
 import { Integration } from "@opencode/plugin";
 var INTEGRATION_ID = "codebuddy";
 var METHOD_ID = "ioa";
@@ -2657,7 +2652,7 @@ async function setupWorkBuddyAuth(ctx, environment = {
   return () => registration.dispose();
 }
 
-// src/workbuddy/provider.ts
+// src/server/workbuddy/provider.ts
 import { Model as Model2, Provider } from "@opencode/plugin";
 var DEFAULT_MODEL = {
   id: "auto",
@@ -2683,7 +2678,7 @@ var CONFIG = {
   agentIntent: "craft",
   envId: "production"
 };
-function formatCredits2(credits) {
+function formatCredits(credits) {
   if (!credits) return void 0;
   if (credits === "x0.00" || credits === "x0" || credits === "0.00") return "Free";
   return String(credits);
@@ -2799,7 +2794,7 @@ function normalizeSseResponse(response) {
 }
 function toV2Model(m, providerIdStr) {
   const info = Model2.Info.default(Provider.ID.make(providerIdStr), Model2.ID.make(m.id));
-  const creditLabel = formatCredits2(m.credits);
+  const creditLabel = formatCredits(m.credits);
   info.name = creditLabel ? `${m.name} (${creditLabel})` : m.name;
   info.limit = {
     context: m.maxInputTokens ?? 168e3,
@@ -3096,7 +3091,7 @@ async function setupWorkBuddyProviders(ctx, environment = {
   };
 }
 
-// src/provider-proxy/rpc.ts
+// src/server/provider-proxy/rpc.ts
 import { Rpc as Rpc4 } from "@opencode/plugin/rpc";
 var testResult = {
   type: "object",
@@ -3188,7 +3183,7 @@ var ProviderProxyRpc = Rpc4.define({
   }
 });
 
-// src/provider-proxy/relay.ts
+// src/server/provider-proxy/relay.ts
 import * as http from "node:http";
 import * as https from "node:https";
 import * as tls from "node:tls";
@@ -3375,7 +3370,7 @@ var ProviderProxyRelay = class {
   }
 };
 
-// src/provider-proxy/endpoint.ts
+// src/server/provider-proxy/endpoint.ts
 function configuredBaseURL(settings) {
   const value = settings?.baseURL;
   if (typeof value !== "string") return void 0;
@@ -3402,7 +3397,7 @@ function providerEndpoints(providerID, providers, models) {
   return [...endpoints];
 }
 
-// src/provider-proxy/service.ts
+// src/server/provider-proxy/service.ts
 var DEFAULT_PROXY_URL = "http://proxy.emea.ibm.com:8080";
 var STORAGE_KEY2 = "provider-proxy/config";
 var HEALTH_TIMEOUT = 1e4;
@@ -3706,7 +3701,7 @@ var ProviderProxyService = class {
   }
 };
 
-// src/ica-usage/rpc.ts
+// src/server/ica-usage/rpc.ts
 import { Rpc as Rpc5 } from "@opencode/plugin/rpc";
 var nullableNumber2 = { type: ["number", "null"] };
 var IcaUsageRpc = Rpc5.define({
@@ -3771,10 +3766,10 @@ var IcaUsageRpc = Rpc5.define({
   }
 });
 
-// src/ica-usage/service.ts
+// src/server/ica-usage/service.ts
 import { createHash as createHash5 } from "node:crypto";
 
-// src/ica-usage/week.ts
+// src/server/ica-usage/week.ts
 var DAY_MS = 864e5;
 var WEEK_MS = 7 * DAY_MS;
 var APPROXIMATE_BASELINE_MS = 12 * 36e5;
@@ -3854,7 +3849,7 @@ function parseProviderState(value) {
   return { fingerprint: item.fingerprint, last, week, resetsWeekly: item.resetsWeekly === true ? true : null, billedModels };
 }
 
-// src/ica-usage/service.ts
+// src/server/ica-usage/service.ts
 var STATE_KEY = "ica-usage/state";
 var MODELS_KEY = "ica-usage/models";
 var SPEND_HEADER = "x-litellm-key-spend";
@@ -4359,10 +4354,10 @@ var IcaUsageService = class {
   }
 };
 
-// src/right-phrase/rpc.ts
+// src/server/right-phrase/rpc.ts
 import { Rpc as Rpc6 } from "@opencode/plugin/rpc";
 
-// src/generation/abort.ts
+// src/server/generation/abort.ts
 async function withAbort(operation, signal) {
   if (!signal) return operation();
   const error = () => new DOMException("Generation aborted", "AbortError");
@@ -4392,7 +4387,7 @@ function safeGenerationError(error) {
   return (errorMessage(error) || "Model request failed").replace(/\b(Bearer|Basic)\s+[^\s,;"']+/gi, "$1 [redacted]").replace(/\b((?:api[-_ ]?key|access[-_ ]?token|refresh[-_ ]?token|token|authorization|password|secret)["']?\s*[=:]\s*["']?)[^\s,;"'}]+/gi, "$1[redacted]").replace(/\b(sk|key|token)-[a-z0-9_-]{8,}/gi, "[redacted]").replace(/https?:\/\/[^\s"']+/gi, "[url redacted]").slice(0, 500);
 }
 
-// src/generation/jobs.ts
+// src/server/generation/jobs.ts
 var JOB_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 var CANCEL_TTL = 6e4;
 var MAX_PENDING_CANCELS = 64;
@@ -4442,7 +4437,7 @@ function generationJobs(limit) {
   } };
 }
 
-// src/right-phrase/service.ts
+// src/server/right-phrase/service.ts
 function buildPrompt(mode, input) {
   if (mode === "say") {
     return `You are a bilingual writing assistant. Rewrite the user's Chinese text into exactly 5 natural English expressions, ordered from casual to formal.
@@ -4519,7 +4514,7 @@ async function generateRightPhrase(client, options) {
   return parseResult(extractJson(response.text));
 }
 
-// src/right-phrase/rpc.ts
+// src/server/right-phrase/rpc.ts
 var job = { type: "string", minLength: 36, maxLength: 36 };
 var model = {
   type: "object",
@@ -4600,10 +4595,10 @@ async function setupRightPhraseRpc(ctx, requiresSession) {
   return jobs.dispose;
 }
 
-// src/model-availability-tester/rpc.ts
+// src/server/model-availability-tester/rpc.ts
 import { Rpc as Rpc7 } from "@opencode/plugin/rpc";
 
-// src/model-availability-tester/tester.ts
+// src/server/model-availability-tester/tester.ts
 var PROMPT = "1+1=? Answer with only the number.";
 function requireText(response) {
   if (typeof response?.text !== "string" || !response.text.trim()) throw new Error("Generation returned no text");
@@ -4676,7 +4671,7 @@ async function testSingleModel(client, model2, options) {
   return outcome;
 }
 
-// src/model-availability-tester/rpc.ts
+// src/server/model-availability-tester/rpc.ts
 var identifier = { type: "string", minLength: 1, maxLength: 256 };
 var job2 = { type: "string", minLength: 36, maxLength: 36 };
 var ModelTesterRpc = Rpc7.define({
@@ -4736,7 +4731,7 @@ async function setupModelTesterRpc(ctx, requiresSession) {
   return jobs.dispose;
 }
 
-// src/index.ts
+// src/server/index.ts
 var index_default = Plugin2.define({
   id: github_copilot_fusion_default.id,
   async setup(ctx) {

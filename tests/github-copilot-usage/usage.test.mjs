@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { UsageService, parseUsage, CACHE_MS, REFRESH_INTERVAL_MS, SNAPSHOT_MAX_AGE_MS } from "../../src/github-copilot-usage/service.ts"
-import { UsageRpc } from "../../src/github-copilot-usage/rpc.ts"
+import { UsageService, parseUsage, CACHE_MS, REFRESH_INTERVAL_MS, SNAPSHOT_MAX_AGE_MS } from "../../src/server/github-copilot-usage/service.ts"
+import { UsageRpc } from "../../src/server/github-copilot-usage/rpc.ts"
 
 const payload = {
   copilot_plan: "individual_pro",

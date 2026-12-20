@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { HANDOFF_TTL, canReceiveHandoff } from "../../rune-gui/src/shared/window-handoff.ts"
+import { HANDOFF_TTL, canReceiveHandoff } from "../../src/gui/src/shared/window-handoff.ts"
 
 const request = { token: "token", server: "local", sessionId: "ses_a", requestedAt: 1_000, windowCount: 1 }
 

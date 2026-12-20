@@ -1,5 +1,5 @@
 import ui from "@opencode/ui"
-import type { RightPhraseMode, RightPhraseResult } from "../../src/right-phrase/types"
+import type { RightPhraseMode, RightPhraseResult } from "../../server/right-phrase/types"
 import type { DialogHub } from "./dialog-hub"
 import { addSidebarAction, sidebarActionKey } from "./sidebar-action"
 import { createStyle } from "./style"

@@ -1,7 +1,6 @@
 import type { WorkBuddyAccount, WorkBuddyCheckinResult, WorkBuddyCreditPackage, WorkBuddyCreditSummary, WorkBuddyEnvironment, WorkBuddySummaryResult } from "./types.js"
 import { readWorkBuddyProviderIds, workBuddyConnectionKey } from "./identity.ts"
 import type { WorkBuddyIdentity, WorkBuddyIdentityStorage } from "./identity.js"
-import { formatCombinedBalance } from "./view.ts"
 
 export interface IntegrationConnectionLike {
   id?: string
@@ -824,4 +823,12 @@ export class WorkBuddyService {
       combinedBalanceText: current.combinedBalanceText,
     }
   }
+}
+
+export function formatCombinedBalance(accounts: Pick<WorkBuddyAccount, "totalCredits">[]): string {
+  if (!accounts.some((account) => account.totalCredits !== null)) return ""
+  const credits = new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 })
+  return accounts
+    .map(({ totalCredits: value }) => (typeof value === "number" && Number.isFinite(value) ? credits.format(value) : "—"))
+    .join(" / ")
 }

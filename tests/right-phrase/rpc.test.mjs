@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { RightPhraseRpc, setupRightPhraseRpc } from "../../src/right-phrase/rpc.ts"
+import { RightPhraseRpc, setupRightPhraseRpc } from "../../src/server/right-phrase/rpc.ts"
 
 const JOB = "0b8f3a52-7f3e-4b7b-9a0e-2a4f7ed0c111"
 const never = () => new Promise(() => {})

@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { addableProviders, displayedProviders, updateSelection } from "../../rune-gui/src/shared/proxy-selection.ts"
+import { addableProviders, displayedProviders, updateSelection } from "../../src/gui/src/shared/proxy-selection.ts"
 
 test("only active unselected providers are addable; removing unavailable and missing selections stays visible until saved", () => {
   const saved = {

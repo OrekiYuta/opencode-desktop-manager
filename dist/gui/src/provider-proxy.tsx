@@ -1,4 +1,4 @@
-import type { ProviderProxyHealth, ProviderProxyState, ProviderProxyTestResult, ProviderProxyModelTestResult } from "../../src/provider-proxy/types"
+import type { ProviderProxyHealth, ProviderProxyState, ProviderProxyTestResult, ProviderProxyModelTestResult } from "../../server/provider-proxy/types"
 import type { DialogHub } from "./dialog-hub"
 import { createStyle } from "./style"
 import { addSidebarAction } from "./sidebar-action"

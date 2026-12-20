@@ -11,7 +11,7 @@ const temp = await mkdtemp(path.join(tmpdir(), "right-phrase-test-"))
 const bundle = path.join(temp, "service.mjs")
 
 await build({
-  entryPoints: [path.join(root, "src/right-phrase/service.ts")],
+  entryPoints: [path.join(root, "src/server/right-phrase/service.ts")],
   bundle: true,
   format: "esm",
   platform: "node",

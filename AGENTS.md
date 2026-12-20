@@ -52,12 +52,12 @@ accept the desktop trust prompt again before testing the GUI.
 
 - Read the surrounding code and follow its existing structure, naming, and style.
 - Keep GUI styles scoped to plugin-contributed UI.
-- Rune GUI source lives in `rune-gui/src/`. `rune-gui/build.mjs` copies it to `dist/gui/`
+- Rune GUI source lives in `src/gui/src/`. `src/gui/build.mjs` copies it to `dist/gui/`
   so Desktop loads `src/init.tsx` and local modules directly. Use Rune TSX for views,
   plain `.ts` for logic, and the host's `I18n.Number` / `I18n.Date` helpers for formatting.
 - Runtime imports must stay within the GUI package (besides host-provided modules like
   `@opencode/ui`); type-only server imports are fine. Do not import SolidJS or browser APIs.
-  Put logic shared with tests in `rune-gui/src/shared/`.
+  Put logic shared with tests in `src/gui/src/shared/`. Server modules live in `src/server/`.
 - Titlebar items call `show()` again after any plugin signal fires. Use `view.Memo(key,
   version, fn)` for reactive dialogs/slots and include every reactive dependency in the
   version string.
@@ -69,7 +69,7 @@ accept the desktop trust prompt again before testing the GUI.
 - Opening a plugin dialog replaces any other one without calling its `onDismiss`. Register
   cleanup with `hub.onReplaced(id, cleanup)` and record the active dialog with `hub.set(id)`.
 - Rune RPC calls have no abort signal. Long server work takes a `System.RandomId()` job ID
-  and offers a separate `cancel` method (see `src/generation/jobs.ts`).
+  and offers a separate `cancel` method (see `src/server/generation/jobs.ts`).
 - Live checks must never confirm destructive actions such as deleting sessions; open the
   confirmation and cancel it.
 - Rebuild before previewing: `npm run compile`.

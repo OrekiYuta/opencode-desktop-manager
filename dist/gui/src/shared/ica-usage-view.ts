@@ -1,4 +1,4 @@
-import type { IcaProviderUsage, IcaUsageStatus } from "../../../src/ica-usage/rpc"
+import type { IcaProviderUsage, IcaUsageStatus } from "../../../server/ica-usage/rpc"
 
 /** A carried baseline older than this before the reset may include last week's spend. */
 export const APPROXIMATE_BASELINE_MS = 12 * 3_600_000

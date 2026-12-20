@@ -1,4 +1,4 @@
-import type { RequestDiagnosticsAttempt, RequestDiagnosticsRecord } from "../../../src/request-diagnostics/types"
+import type { RequestDiagnosticsAttempt, RequestDiagnosticsRecord } from "../../../server/request-diagnostics/types"
 
 export type RequestState = "success" | "fail" | "retrying" | "pending"
 

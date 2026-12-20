@@ -2,7 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import {
   APPROXIMATE_BASELINE_MS, displayedSpend, formatCredits, formatLocalDate, isApproximateWeek, statusKey, usageSummary, usedPercent,
-} from "../../rune-gui/src/shared/ica-usage-view.ts"
+} from "../../src/gui/src/shared/ica-usage-view.ts"
 
 const number = (value, maxFraction = 2) => `${Number(value.toFixed(maxFraction))}`
 const date = (value) => `at:${value}`

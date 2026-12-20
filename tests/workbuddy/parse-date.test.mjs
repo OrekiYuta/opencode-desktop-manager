@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { parseDate } from "../../rune-gui/src/shared/parse-date.ts"
+import { parseDate } from "../../src/gui/src/shared/parse-date.ts"
 
 test("parses ISO 8601 dates like Date.parse", () => {
   for (const text of [
