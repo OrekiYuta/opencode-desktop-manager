@@ -49,6 +49,7 @@ export default Plugin.define({
       reset: async (input) => providerProxy.reset(input as { confirm: true }),
       testConnection: async (input) => providerProxy.testConnection(input as { providerID: string }),
       testModels: async (input) => providerProxy.testModels(input as { providerID: string; modelIDs: string[] }),
+      checkHealth: async () => providerProxy.checkHealth(),
     })
     const workbuddy = new WorkBuddyService(ctx)
     await ctx.rpc.register(WorkBuddyRpc, {

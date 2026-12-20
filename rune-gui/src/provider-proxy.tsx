@@ -1,7 +1,8 @@
 import ui from "@opencode/ui"
-import type { ProviderProxyState, ProviderProxyTestResult, ProviderProxyModelTestResult } from "../../src/provider-proxy/types"
+import type { ProviderProxyHealth, ProviderProxyState, ProviderProxyTestResult, ProviderProxyModelTestResult } from "../../src/provider-proxy/types"
 import type { DialogHub } from "./dialog-hub"
-import { addSidebarAction, sidebarActionKey } from "./sidebar-action"
+import { addSidebarAction } from "./sidebar-action"
+import { addWideDialog, type DialogControls } from "./wide-dialog"
 import { addableProviders, displayedProviders, updateSelection } from "./shared/proxy-selection"
 import { currentServer, unwrapResponse } from "./util"
 
@@ -12,12 +13,16 @@ const CANCEL_RESET = "odm-proxy-cancel-reset"
 const MAX_MODELS = 10
 const EXAMPLE_PROXY_URL = "http://proxy.emea.ibm.com:8080"
 const GOOGLE_REGIONS_URL = "https://ai.google.dev/gemini-api/docs/available-regions"
+const HEALTH_INTERVAL_SECONDS = 15 * 60
+const HEALTH_FIRST_CHECK_SECONDS = 10
 const PROXY_URL = /^http:\/\/(?:\[[\da-f:.]+\]|[^\s\/:@?#]+)(?::\d{1,5})?\/?$/i
 
 type Operation = "save" | "connection" | "models" | "reset" | "load"
 
 export function setupProviderProxy(ctx: WindowContext, hub: DialogHub): void {
-  const { Composer, Dialog, I18n, Layout, Server, Servers, System } = ctx.services
+  const { Composer, I18n, Layout, Server, Servers, System } = ctx.services
+  // A hot reload keeps memoized nodes, and the old script's handlers, when their version is unchanged.
+  const load = System.RandomId()
   // Legacy tints: the focus color for steps and selection, the warning color for notes.
   const ACCENT_SOFT = ui.hex("#608DD91A")
   const ACCENT_FAINT = ui.hex("#608DD90A")
@@ -78,7 +83,7 @@ export function setupProviderProxy(ctx: WindowContext, hub: DialogHub): void {
     if (running || !scope) return
     const target = scope
     const token = revision
-    const current = () => revision === token && Dialog.IsOpen(ID)
+    const current = () => revision === token && isOpen()
     running = kind
     error = ""
     notice = ""
@@ -98,8 +103,12 @@ export function setupProviderProxy(ctx: WindowContext, hub: DialogHub): void {
     })
   }
 
+  function isOpen() {
+    return hub.active() === ID
+  }
+
   function open() {
-    if (Dialog.IsOpen(ID)) return
+    if (isOpen()) return
     revision++
     running = undefined
     testingProvider = ""
@@ -111,8 +120,7 @@ export function setupProviderProxy(ctx: WindowContext, hub: DialogHub): void {
     clearModelStage()
     const directory = Composer.Active() ? Composer.Directory() : undefined
     scope = { server: currentServer(Servers), directory: directory || undefined, timeout: 55 }
-    hub.set(ID)
-    Dialog.Open(ID)
+    show()
     operation("load", "loadError", async (target, current) => {
       const next = await rpc<ProviderProxyState>(target, "getState")
       if (current()) apply(next)
@@ -123,12 +131,12 @@ export function setupProviderProxy(ctx: WindowContext, hub: DialogHub): void {
     revision++
     scope = undefined
     running = undefined
-    if (hub.active() === ID) hub.set(null)
   }
 
   function close() {
+    if (!isOpen()) return
+    hub.set(null)
     dismiss()
-    Dialog.Close()
   }
 
   function changeSelection(id: string, enabled: boolean) {
@@ -168,6 +176,7 @@ export function setupProviderProxy(ctx: WindowContext, hub: DialogHub): void {
     operation("save", "saveError", async (target, current) => {
       await configure(target, address, current)
       if (current()) notice = t("saved")
+      task.spawn(checkHealth)
     })
   }
 
@@ -450,14 +459,17 @@ export function setupProviderProxy(ctx: WindowContext, hub: DialogHub): void {
     return Layout.Narrow()
   }
 
-  function render(view: View): UiNode {
+  function render(view: View, controls: DialogControls): UiNode {
     const current = state
     const loading = running === "load"
     const stacked = narrow()
     const lastTest = current?.lastTest
     return (
-      <frame direction="col" w="full" h="full" minH={0} focusReturn={sidebarActionKey(ID)}>
-        <dialogHeader title={t("title")} description={t("description")} closeLabel={I18n.T("common.close")} />
+      <col key="proxy-dialog" w="full" h="full" minH={0}>
+        {controls.headerClose()}
+        <col key="header" w="full" pr={24}>
+          <dialogHeader title={t("title")} description={t("description")} hideClose />
+        </col>
         <col w="full" grow={1} minH={0} shrink scrollY px={16} pb={16} pt={4} gap={18}>
           {loading && !current ? (
             <row key="loading" role="status" w="full" pad={18} gap={8} center>
@@ -487,23 +499,81 @@ export function setupProviderProxy(ctx: WindowContext, hub: DialogHub): void {
           ) : null}
         </col>
         <divider />
-        <row justify="end" gap={8} px={16} py={10}>
-          <button text={I18n.T("common.close")} variant="ghost" onPress={view.Handler(close)} />
-          <button text={t("save")} variant="contrast" loading={running === "save"}
+        <row key="footer" justify="end" gap={8} px={16} py={10}>
+          <button key="save" text={t("save")} variant="contrast" loading={running === "save"}
             disabled={loading || !current || current.recoveryRequired || !!running} onPress={view.Handler(save)} />
+          {controls.footerClose()}
         </row>
-      </frame>
+      </col>
     )
   }
 
+  async function checkHealth() {
+    if (checking) return
+    checking = true
+    changed.Fire()
+    try {
+      const response = await Server.RpcAsync(ID, "checkHealth", {}, { server: currentServer(Servers), timeout: 55 })
+      const payload = unwrapResponse(response) as ProviderProxyHealth | undefined
+      // Keep the last result on a failed RPC rather than reporting the proxy as down.
+      if (response.ok && payload) health = payload
+    } catch {
+      // Same as above.
+    } finally {
+      checking = false
+      changed.Fire()
+    }
+  }
+
+  function healthSummary(): string | undefined {
+    changed.Version()
+    if (!health) return checking ? t("health.checking") : undefined
+    switch (health.status) {
+      case "ok": return health.latencyMs === null ? t("health.ok") : t("health.okLatency", { ms: I18n.Number(health.latencyMs) })
+      case "partial": return t("health.partial")
+      case "unreachable": return t("health.unreachable")
+      default: return undefined
+    }
+  }
+
+  function failureReason(reason: string) {
+    const [stage, status] = reason.split(":")
+    if (stage === "connect") return status ? t("health.reasonConnectStatus", { status }) : t("health.reasonConnect")
+    return t(`health.reason.${stage}`)
+  }
+
+  function healthDetail(): string | undefined {
+    changed.Version()
+    if (!health || health.status === "idle") return undefined
+    const failed = health.providers.filter((provider) => !provider.ok && provider.reason !== "endpoint")
+    const parts = failed.length
+      ? failed.map((provider) => t("health.failedProvider", { name: provider.name, reason: failureReason(provider.reason) }))
+      : [healthSummary() ?? ""]
+    return t("health.detail", { title: t("title"), status: parts.join("; "), date: I18n.Date(health.at, "time") })
+  }
+
+  let health: ProviderProxyHealth | undefined
+  let checking = false
+  const healthTimer = setInterval(() => task.spawn(checkHealth), HEALTH_INTERVAL_SECONDS * 1000)
+  const firstCheck = task.delay(HEALTH_FIRST_CHECK_SECONDS, () => task.spawn(checkHealth))
+  ctx.Disposing.Connect(() => {
+    clearInterval(healthTimer)
+    task.cancel(firstCheck)
+  })
+
+  const show = addWideDialog(ctx, hub, {
+    id: ID,
+    title: () => t("title"),
+    closeLabel: () => I18n.T("common.close"),
+    close,
+    render: (view, controls) =>
+      view.Memo(ID, `${load}:${revision}:${changed.Version()}:${url.Version()}:${Layout.Narrow()}`, () => render(view, controls)),
+  })
   hub.onReplaced(ID, dismiss)
-  ctx.AddDialog({ id: ID, title: t("title"), size: "x-large", onDismiss: dismiss,
-    render: (view) => view.Memo(ID, `${revision}:${changed.Version()}:${url.Version()}:${Layout.Narrow()}`, () => render(view)) })
   ctx.AddCommand({ id: "open-provider-proxy", title: t("open"), slash: { name: "provider-proxy" }, run: open })
-  addSidebarAction(ctx, hub, { id: ID, order: 40, icon: "globe", label: () => t("title"), run: () => {
-    const before = `${Dialog.IsOpen(ID)}/${hub.active()}/${Dialog.AnyOpen()}`
-    if (Dialog.IsOpen(ID)) close()
-    else open()
-    ctx.GetService("Toast").Info(`DEBUG ${before} -> ${Dialog.IsOpen(ID)}/${hub.active()}`)
-  } })
+  addSidebarAction(ctx, hub, { id: ID, order: 40, icon: "globe", label: () => t("title"), summary: healthSummary, help: healthDetail,
+    run: () => {
+      if (isOpen()) close()
+      else open()
+    } })
 }

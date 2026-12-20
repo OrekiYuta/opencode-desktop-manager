@@ -10,6 +10,8 @@ interface SidebarAction {
   icon: string
   label: () => string
   summary?: () => string | undefined
+  /** Hover text; defaults to the label. */
+  help?: () => string | undefined
   run: () => void
 }
 
@@ -39,19 +41,20 @@ export function addSidebarAction(ctx: WindowContext, hub: DialogHub, action: Sid
         item,
         label: item.label(),
         summary: item.summary?.(),
+        help: item.help?.(),
         active: hub.active() === item.id,
       }))
-      const version = items.map(({ item, label, summary, active }) => `${item.id}|${label}|${summary ?? ""}|${active}`).join("\n")
+      const version = items.map(({ item, label, summary, help, active }) => `${item.id}|${label}|${summary ?? ""}|${help ?? ""}|${active}`).join("\n")
       return view.Memo("odm-actions", `${load}\n${version}`, () => (
         <box key="odm-actions" w="full" cols={COLUMNS} gap={4}>
-          {items.map(({ item, label, summary, active }) => {
+          {items.map(({ item, label, summary, help, active }) => {
             const key = sidebarActionKey(item.id)
             return (
               <row
                 key={key}
                 role="button"
                 label={summary ? `${label}: ${summary}` : label}
-                help={label}
+                help={help ?? label}
                 focusable
                 minW={0}
                 h={36}

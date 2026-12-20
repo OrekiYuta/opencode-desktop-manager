@@ -17,7 +17,7 @@ const close = (server) => new Promise((resolve) => server.close(resolve))
 
 test("RPC contract exposes all state fields and connection/model test results", () => {
   assert.equal(ProviderProxyRpc.id, "provider-proxy")
-  assert.deepEqual(Object.keys(ProviderProxyRpc.methods), ["getState", "configure", "reset", "testConnection", "testModels"])
+  assert.deepEqual(Object.keys(ProviderProxyRpc.methods), ["getState", "configure", "reset", "testConnection", "testModels", "checkHealth"])
   assert.deepEqual(ProviderProxyRpc.methods.getState.output.required, ["recoveryRequired", "providersUnavailable", "proxyUrl", "selectedProviders", "providers", "testing", "lastTest"])
   assert.deepEqual(ProviderProxyRpc.methods.testConnection.output.required, ["ok", "at", "message"])
   assert.deepEqual(ProviderProxyRpc.methods.testModels.output.items.required, ["modelID", "ok", "at", "durationMs", "message"])
@@ -463,6 +463,10 @@ test("CONNECT relay streams requests, authenticates route, strips control header
       assert.equal(hits, 2, "connection test must not send an HTTP request")
       assert.equal(other.sessionCalls.create.length, 0)
       assert.equal(other.sessionCalls.generate.length, 0)
+      const health = await other.service.checkHealth()
+      assert.equal(health.status, "ok")
+      assert.equal(typeof health.latencyMs, "number")
+      assert.equal(hits, 2, "health check must not send an HTTP request")
     } finally { await dispose() }
     selected = false
     assert.equal((await fetch(url, { headers: route.headers })).status, 403)
@@ -480,4 +484,48 @@ test("CONNECT relay streams requests, authenticates route, strips control header
     tls.setDefaultCACertificates(oldCAs)
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test("RPC contract exposes the background health check", () => {
+  assert.ok(ProviderProxyRpc.methods.checkHealth)
+  assert.deepEqual(ProviderProxyRpc.methods.checkHealth.output.required, ["status", "at", "latencyMs", "providers"])
+})
+
+test("health check is idle without selections and skips providers without a resolvable endpoint", async () => {
+  const { service } = harness()
+  assert.equal((await service.checkHealth()).status, "idle")
+  await service.configure({ proxyUrl: "http://127.0.0.1:12", selectedProviders: ["alpha"] })
+  const health = await service.checkHealth()
+  assert.equal(health.status, "idle")
+  assert.deepEqual(health.providers, [{ id: "alpha", name: "Alpha", ok: false, latencyMs: null, reason: "endpoint" }])
+  const broken = harness(undefined, { readError: true })
+  assert.equal((await broken.service.checkHealth()).status, "idle")
+})
+
+test("health check classifies proxy failures, shares in-flight checks and does not touch lastTest", async () => {
+  const closed = http.createServer()
+  await listen(closed)
+  const deadPort = closed.address().port
+  await close(closed)
+  const rejecting = http.createServer()
+  let connects = 0
+  rejecting.on("connect", (_req, client) => { connects++; client.end("HTTP/1.1 403 Forbidden\r\n\r\n") })
+  await listen(rejecting)
+  try {
+    const dead = harness(undefined, { endpoint: "https://localhost:9/v1" })
+    await dead.service.configure({ proxyUrl: `http://127.0.0.1:${deadPort}`, selectedProviders: ["alpha"] })
+    const down = await dead.service.checkHealth()
+    assert.equal(down.status, "unreachable")
+    assert.equal(down.providers[0].reason, "proxy")
+
+    const denied = harness(undefined, { endpoint: "https://localhost:9/v1" })
+    await denied.service.configure({ proxyUrl: `http://127.0.0.1:${rejecting.address().port}`, selectedProviders: ["alpha"] })
+    const [first, second] = await Promise.all([denied.service.checkHealth(), denied.service.checkHealth()])
+    assert.equal(first, second)
+    assert.equal(connects, 1)
+    assert.equal(first.status, "unreachable")
+    assert.equal(first.providers[0].reason, "connect:403")
+    assert.equal((await denied.service.getState()).lastTest, null)
+    assert.equal(denied.sessionCalls.create.length, 0)
+  } finally { await close(rejecting) }
 })
