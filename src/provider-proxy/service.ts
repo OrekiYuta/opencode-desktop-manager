@@ -1,10 +1,11 @@
 import type { Plugin } from "@opencode/plugin"
-import { connectTunnel, parseProxyUrl, parseTarget, ProviderProxyRelay } from "./relay.ts"
+import { connectTunnel, parseProxyUrl, parseTarget, ProviderProxyRelay, TunnelError } from "./relay.ts"
 import { providerEndpoints } from "./endpoint.ts"
-import type { ProviderProxyConfig, ProviderProxyModelTestResult, ProviderProxyState, ProviderProxyTestResult } from "./types.js"
+import type { ProviderProxyConfig, ProviderProxyHealth, ProviderProxyHealthProvider, ProviderProxyModelTestResult, ProviderProxyState, ProviderProxyTestResult } from "./types.js"
 
 export const DEFAULT_PROXY_URL = "http://proxy.emea.ibm.com:8080"
 const STORAGE_KEY = "provider-proxy/config"
+const HEALTH_TIMEOUT = 10_000
 type Context = Parameters<Plugin.Plugin["setup"]>[0]
 type Registration = Awaited<ReturnType<Context["session"]["hook"]>>
 
@@ -31,6 +32,7 @@ export class ProviderProxyService {
   private configError = false
   private testing = false
   private lastTest: ProviderProxyTestResult | null = null
+  private healthPending: Promise<ProviderProxyHealth> | undefined
   private relay = new ProviderProxyRelay(() => parseProxyUrl(this.config.proxyUrl), (id) => this.config.selectedProviders.includes(id))
   private pending: Promise<unknown> = Promise.resolve()
   private storagePending: Promise<unknown> = Promise.resolve()
@@ -206,6 +208,44 @@ export class ProviderProxyService {
         ? { ok: true, at: Date.now(), message: `Proxy CONNECT and TLS succeeded for ${targets.length} configured endpoint${targets.length === 1 ? "" : "s"}. No model request was sent.` }
         : { ok: false, at: Date.now(), message: "Proxy CONNECT or TLS failed for one or more configured endpoints." }
     } finally { this.testing = false }
+  }
+
+  /** Concurrent callers (every window polls) share one in-flight check. */
+  checkHealth(): Promise<ProviderProxyHealth> {
+    this.healthPending ??= this.runHealth().finally(() => { this.healthPending = undefined })
+    return this.healthPending
+  }
+
+  private async runHealth(): Promise<ProviderProxyHealth> {
+    await this.refreshConfig()
+    const idle: ProviderProxyHealth = { status: "idle", at: Date.now(), latencyMs: null, providers: [] }
+    if (this.configError || this.config.selectedProviders.length === 0) return idle
+    const [providerResult, modelResult] = await Promise.all([this.ctx.provider.list(), this.ctx.model.list({ types: ["chat"] })])
+    const proxy = parseProxyUrl(this.config.proxyUrl)
+    const providers = await Promise.all(this.config.selectedProviders.map(async (id): Promise<ProviderProxyHealthProvider> => {
+      const name = providerResult.data.find((provider) => provider.id === id)?.name ?? id
+      const targets = providerEndpoints(id, providerResult.data, modelResult.data)
+      if (targets.length === 0) return { id, name, ok: false, latencyMs: null, reason: "endpoint" }
+      let slowest = 0
+      for (const target of targets) {
+        const started = Date.now()
+        try {
+          const socket = await connectTunnel(proxy, parseTarget(target), HEALTH_TIMEOUT)
+          socket.destroy()
+        } catch (error) {
+          const reason = error instanceof TunnelError ? error.status ? `${error.stage}:${error.status}` : error.stage : "proxy"
+          return { id, name, ok: false, latencyMs: null, reason }
+        }
+        slowest = Math.max(slowest, Date.now() - started)
+      }
+      return { id, name, ok: true, latencyMs: slowest, reason: "" }
+    }))
+    // Providers without a resolvable endpoint were never contacted; they do not reflect connectivity.
+    const checked = providers.filter((provider) => provider.reason !== "endpoint")
+    const passed = checked.filter((provider) => provider.ok)
+    const status = checked.length === 0 ? "idle" : passed.length === checked.length ? "ok" : passed.length === 0 ? "unreachable" : "partial"
+    const latencyMs = passed.length ? Math.max(...passed.map((provider) => provider.latencyMs ?? 0)) : null
+    return { status, at: Date.now(), latencyMs, providers }
   }
 
   async testModels(input: { providerID: string; modelIDs: string[] }): Promise<ProviderProxyModelTestResult[]> {

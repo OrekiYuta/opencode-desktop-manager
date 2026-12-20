@@ -26,3 +26,19 @@ export interface ProviderProxyConfig {
   proxyUrl: string
   selectedProviders: string[]
 }
+
+export interface ProviderProxyHealthProvider {
+  id: string
+  name: string
+  ok: boolean
+  latencyMs: number | null
+  reason: string
+}
+
+/** Background CONNECT + TLS check of the saved routes; no model request is sent. */
+export interface ProviderProxyHealth {
+  status: "ok" | "partial" | "unreachable" | "idle"
+  at: number
+  latencyMs: number | null
+  providers: ProviderProxyHealthProvider[]
+}

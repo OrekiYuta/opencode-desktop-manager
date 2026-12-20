@@ -3138,6 +3138,23 @@ var modelTestResults = {
     message: { type: "string" }
   }, required: ["modelID", "ok", "at", "durationMs", "message"], additionalProperties: false }
 };
+var health = {
+  type: "object",
+  properties: {
+    status: { enum: ["ok", "partial", "unreachable", "idle"] },
+    at: { type: "number" },
+    latencyMs: { anyOf: [{ type: "number" }, { type: "null" }] },
+    providers: { type: "array", items: { type: "object", properties: {
+      id: { type: "string" },
+      name: { type: "string" },
+      ok: { type: "boolean" },
+      latencyMs: { anyOf: [{ type: "number" }, { type: "null" }] },
+      reason: { type: "string" }
+    }, required: ["id", "name", "ok", "latencyMs", "reason"], additionalProperties: false } }
+  },
+  required: ["status", "at", "latencyMs", "providers"],
+  additionalProperties: false
+};
 var ProviderProxyRpc = Rpc4.define({
   id: "provider-proxy",
   events: {},
@@ -3166,7 +3183,8 @@ var ProviderProxyRpc = Rpc4.define({
       properties: { providerID: { type: "string" }, modelIDs: { type: "array", items: { type: "string" } } },
       required: ["providerID", "modelIDs"],
       additionalProperties: false
-    }, output: modelTestResults }
+    }, output: modelTestResults },
+    checkHealth: { input: { type: "object", properties: {}, additionalProperties: false }, output: health }
   }
 });
 
@@ -3201,13 +3219,22 @@ function parseTarget(value) {
   }
   return url;
 }
+var TunnelError = class extends Error {
+  stage;
+  status;
+  constructor(message, stage, status) {
+    super(message);
+    this.stage = stage;
+    this.status = status;
+  }
+};
 function connectTunnel(proxy, target, timeout = TIMEOUT, signal) {
   return new Promise((resolve, reject) => {
     const port = target.port || "443";
     const authority = `${target.hostname.includes(":") && !target.hostname.startsWith("[") ? `[${target.hostname}]` : target.hostname}:${port}`;
     let settled = false;
     let socket;
-    const timer = setTimeout(() => fail(new Error("timeout")), timeout);
+    const timer = setTimeout(() => fail(new TunnelError("timeout", "timeout")), timeout);
     const fail = (error) => {
       if (settled) return;
       settled = true;
@@ -3218,25 +3245,27 @@ function connectTunnel(proxy, target, timeout = TIMEOUT, signal) {
       reject(error);
     };
     const request3 = http.request({ hostname: proxy.hostname, port: proxy.port || 80, method: "CONNECT", path: authority, headers: { host: authority }, agent: false });
-    const abort = () => fail(new Error("aborted"));
+    const abort = () => fail(new TunnelError("aborted", "aborted"));
+    const proxyFailed = () => fail(new TunnelError("proxy unreachable", "proxy"));
+    const tlsFailed = () => fail(new TunnelError("TLS failed", "tls"));
     signal?.addEventListener("abort", abort, { once: true });
     if (signal?.aborted) {
       abort();
       return;
     }
-    request3.once("error", fail);
+    request3.once("error", proxyFailed);
     request3.once("connect", (response, raw, head) => {
       socket = raw;
-      if (response.statusCode !== 200 || head.length) return fail(new Error("CONNECT rejected"));
+      if (response.statusCode !== 200 || head.length) return fail(new TunnelError("CONNECT rejected", "connect", response.statusCode));
       const secure = tls.connect({ socket: raw, servername: target.hostname.replace(/^\[|\]$/g, "") });
       socket = secure;
-      secure.once("error", fail);
+      secure.once("error", tlsFailed);
       secure.once("secureConnect", () => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         signal?.removeEventListener("abort", abort);
-        secure.removeListener("error", fail);
+        secure.removeListener("error", tlsFailed);
         resolve(secure);
       });
     });
@@ -3376,6 +3405,7 @@ function providerEndpoints(providerID, providers, models) {
 // src/provider-proxy/service.ts
 var DEFAULT_PROXY_URL = "http://proxy.emea.ibm.com:8080";
 var STORAGE_KEY2 = "provider-proxy/config";
+var HEALTH_TIMEOUT = 1e4;
 function validate2(input) {
   if (!input || typeof input.proxyUrl !== "string" || !Array.isArray(input.selectedProviders) || input.selectedProviders.some((id) => typeof id !== "string" || !id || id.length > 256) || input.selectedProviders.length > 512) {
     throw new Error("Invalid provider proxy configuration");
@@ -3400,6 +3430,7 @@ var ProviderProxyService = class {
   configError = false;
   testing = false;
   lastTest = null;
+  healthPending;
   relay = new ProviderProxyRelay(() => parseProxyUrl(this.config.proxyUrl), (id) => this.config.selectedProviders.includes(id));
   pending = Promise.resolve();
   storagePending = Promise.resolve();
@@ -3575,6 +3606,43 @@ var ProviderProxyService = class {
     } finally {
       this.testing = false;
     }
+  }
+  /** Concurrent callers (every window polls) share one in-flight check. */
+  checkHealth() {
+    this.healthPending ??= this.runHealth().finally(() => {
+      this.healthPending = void 0;
+    });
+    return this.healthPending;
+  }
+  async runHealth() {
+    await this.refreshConfig();
+    const idle = { status: "idle", at: Date.now(), latencyMs: null, providers: [] };
+    if (this.configError || this.config.selectedProviders.length === 0) return idle;
+    const [providerResult, modelResult] = await Promise.all([this.ctx.provider.list(), this.ctx.model.list({ types: ["chat"] })]);
+    const proxy = parseProxyUrl(this.config.proxyUrl);
+    const providers = await Promise.all(this.config.selectedProviders.map(async (id) => {
+      const name = providerResult.data.find((provider) => provider.id === id)?.name ?? id;
+      const targets = providerEndpoints(id, providerResult.data, modelResult.data);
+      if (targets.length === 0) return { id, name, ok: false, latencyMs: null, reason: "endpoint" };
+      let slowest = 0;
+      for (const target of targets) {
+        const started = Date.now();
+        try {
+          const socket = await connectTunnel(proxy, parseTarget(target), HEALTH_TIMEOUT);
+          socket.destroy();
+        } catch (error) {
+          const reason = error instanceof TunnelError ? error.status ? `${error.stage}:${error.status}` : error.stage : "proxy";
+          return { id, name, ok: false, latencyMs: null, reason };
+        }
+        slowest = Math.max(slowest, Date.now() - started);
+      }
+      return { id, name, ok: true, latencyMs: slowest, reason: "" };
+    }));
+    const checked = providers.filter((provider) => provider.reason !== "endpoint");
+    const passed = checked.filter((provider) => provider.ok);
+    const status = checked.length === 0 ? "idle" : passed.length === checked.length ? "ok" : passed.length === 0 ? "unreachable" : "partial";
+    const latencyMs = passed.length ? Math.max(...passed.map((provider) => provider.latencyMs ?? 0)) : null;
+    return { status, at: Date.now(), latencyMs, providers };
   }
   async testModels(input) {
     if (this.configError) throw new Error("Provider Proxy settings require explicit recovery before testing");
@@ -4698,7 +4766,8 @@ var index_default = Plugin2.define({
       configure: async (input) => providerProxy.configure(input),
       reset: async (input) => providerProxy.reset(input),
       testConnection: async (input) => providerProxy.testConnection(input),
-      testModels: async (input) => providerProxy.testModels(input)
+      testModels: async (input) => providerProxy.testModels(input),
+      checkHealth: async () => providerProxy.checkHealth()
     });
     const workbuddy = new WorkBuddyService(ctx);
     await ctx.rpc.register(WorkBuddyRpc, {

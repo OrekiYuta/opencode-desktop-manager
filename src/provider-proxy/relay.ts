@@ -25,6 +25,18 @@ export function parseTarget(value: string): URL {
   return url
 }
 
+export type TunnelStage = "proxy" | "connect" | "tls" | "timeout" | "aborted"
+
+export class TunnelError extends Error {
+  readonly stage: TunnelStage
+  readonly status?: number
+  constructor(message: string, stage: TunnelStage, status?: number) {
+    super(message)
+    this.stage = stage
+    this.status = status
+  }
+}
+
 // Only HTTP CONNECT is supported; no direct connection or automatic redirect fallback.
 export function connectTunnel(proxy: URL, target: URL, timeout = TIMEOUT, signal?: AbortSignal): Promise<tls.TLSSocket> {
   return new Promise((resolve, reject) => {
@@ -32,7 +44,7 @@ export function connectTunnel(proxy: URL, target: URL, timeout = TIMEOUT, signal
     const authority = `${target.hostname.includes(":") && !target.hostname.startsWith("[") ? `[${target.hostname}]` : target.hostname}:${port}`
     let settled = false
     let socket: Socket | tls.TLSSocket | undefined
-    const timer = setTimeout(() => fail(new Error("timeout")), timeout)
+    const timer = setTimeout(() => fail(new TunnelError("timeout", "timeout")), timeout)
     const fail = (error: Error) => {
       if (settled) return
       settled = true
@@ -43,22 +55,24 @@ export function connectTunnel(proxy: URL, target: URL, timeout = TIMEOUT, signal
       reject(error)
     }
     const request = http.request({ hostname: proxy.hostname, port: proxy.port || 80, method: "CONNECT", path: authority, headers: { host: authority }, agent: false })
-    const abort = () => fail(new Error("aborted"))
+    const abort = () => fail(new TunnelError("aborted", "aborted"))
+    const proxyFailed = () => fail(new TunnelError("proxy unreachable", "proxy"))
+    const tlsFailed = () => fail(new TunnelError("TLS failed", "tls"))
     signal?.addEventListener("abort", abort, { once: true })
     if (signal?.aborted) { abort(); return }
-    request.once("error", fail)
+    request.once("error", proxyFailed)
     request.once("connect", (response, raw, head) => {
       socket = raw
-      if (response.statusCode !== 200 || head.length) return fail(new Error("CONNECT rejected"))
+      if (response.statusCode !== 200 || head.length) return fail(new TunnelError("CONNECT rejected", "connect", response.statusCode))
       const secure = tls.connect({ socket: raw, servername: target.hostname.replace(/^\[|\]$/g, "") })
       socket = secure
-      secure.once("error", fail)
+      secure.once("error", tlsFailed)
       secure.once("secureConnect", () => {
         if (settled) return
         settled = true
         clearTimeout(timer)
         signal?.removeEventListener("abort", abort)
-        secure.removeListener("error", fail)
+        secure.removeListener("error", tlsFailed)
         resolve(secure)
       })
     })

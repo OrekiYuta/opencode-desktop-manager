@@ -1,5 +1,5 @@
 import { Rpc } from "@opencode/plugin/rpc"
-export type { ProviderProxyConfig, ProviderProxyState, ProviderProxyTestResult, ProviderProxyModelTestResult } from "./types.js"
+export type { ProviderProxyConfig, ProviderProxyState, ProviderProxyTestResult, ProviderProxyModelTestResult, ProviderProxyHealth } from "./types.js"
 
 const testResult = {
   type: "object",
@@ -34,6 +34,20 @@ const modelTestResults = {
   }, required: ["modelID", "ok", "at", "durationMs", "message"], additionalProperties: false },
 } as const
 
+const health = {
+  type: "object",
+  properties: {
+    status: { enum: ["ok", "partial", "unreachable", "idle"] },
+    at: { type: "number" },
+    latencyMs: { anyOf: [{ type: "number" }, { type: "null" }] },
+    providers: { type: "array", items: { type: "object", properties: {
+      id: { type: "string" }, name: { type: "string" }, ok: { type: "boolean" },
+      latencyMs: { anyOf: [{ type: "number" }, { type: "null" }] }, reason: { type: "string" },
+    }, required: ["id", "name", "ok", "latencyMs", "reason"], additionalProperties: false } },
+  },
+  required: ["status", "at", "latencyMs", "providers"], additionalProperties: false,
+} as const
+
 export const ProviderProxyRpc = Rpc.define({
   id: "provider-proxy", events: {}, methods: {
     getState: { input: { type: "object", properties: {}, additionalProperties: false }, output: state },
@@ -51,5 +65,6 @@ export const ProviderProxyRpc = Rpc.define({
       type: "object", properties: { providerID: { type: "string" }, modelIDs: { type: "array", items: { type: "string" } } },
       required: ["providerID", "modelIDs"], additionalProperties: false,
     }, output: modelTestResults },
+    checkHealth: { input: { type: "object", properties: {}, additionalProperties: false }, output: health },
   },
 })
