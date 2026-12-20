@@ -20,6 +20,7 @@ export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
   const { App, Composer, Dialog, I18n, Layout, Models, Server, Servers, Store, System } = ctx.services
   const changed = ctx.CreateSignal()
   const editor = ctx.CreateEditor("")
+  const load = System.RandomId()
   const history = Store.Value<Saved[]>("model-test-results", [])
   const t = (key: string, args?: Record<string, number>) => I18n.T(`tester.${key}`, args)
 
@@ -31,7 +32,8 @@ export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
   let notice = ""
   let run: Run | undefined
   let generation = 0
-  const collapsed = new Set<string>()
+  // Provider groups start collapsed; a search shows every matching group.
+  const expanded = new Set<string>()
 
   function providerNames() {
     const names = new Map<string, string>()
@@ -122,7 +124,7 @@ export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
     selected = ""
     notice = ""
     loading = false
-    collapsed.clear()
+    expanded.clear()
     editor.SetText("")
     hub.set(ID)
     Dialog.Open(ID)
@@ -175,7 +177,7 @@ export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
     })
   }
 
-  function modelRow(view: View, model: ModelTarget, entries: Map<string, Saved>, server: string, index: number): UiNode {
+  function modelRow(view: View, model: ModelTarget, entries: Map<string, Saved>, server: string, first: boolean): UiNode {
     const id = modelKey(model)
     const saved = entries.get(resultKey(server, model.providerID, model.id))
     const pending = !!run?.pending.has(id)
@@ -186,7 +188,7 @@ export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
       <frame key={id} direction="row" w="full" role="button" focusable label={`${model.name}, ${status}`}
         selected={active} hover="surface-hover" press="surface-press"
         px={12} py={7} gap={10} align="center"
-        border="border-weak" borderSides={[index === 0 ? 0 : 1, 0, 0, 0]}
+        minW={0} border="border-weak" borderSides={[first ? 0 : 1, 0, 0, 0]}
         onPress={view.Handler(() => {
           selected = id
           changed.Fire()
@@ -200,17 +202,18 @@ export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
     )
   }
 
-  function providerGroup(view: View, group: ProviderGroup, entries: Map<string, Saved>, server: string): UiNode {
-    const open = !collapsed.has(group.id)
+  function providerGroup(view: View, group: ProviderGroup, entries: Map<string, Saved>, server: string, searching: boolean, columns: number): UiNode {
+    const open = searching || expanded.has(group.id)
     const count = t("modelCount", { count: group.models.length })
     return (
       <col key={`group-${group.id}`} w="full" gap={4}>
         <row w="full" role="button" focusable label={`${group.name}, ${count}`}
           hover="surface-hover" press="surface-press"
           px={6} py={5} gap={8} align="center" radius={7}
+          disabled={searching}
           onPress={view.Handler(() => {
-            if (collapsed.has(group.id)) collapsed.delete(group.id)
-            else collapsed.add(group.id)
+            if (expanded.has(group.id)) expanded.delete(group.id)
+            else expanded.add(group.id)
             changed.Fire()
           })}>
           <icon size={14} color="icon-weak">{open ? "chevron-down" : "chevron-right"}</icon>
@@ -219,9 +222,9 @@ export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
           <text size={11} color="text-weak" tabular noWrap>{count}</text>
         </row>
         {open ? (
-          <col w="full" gap={0} radius={9} border="border-base" fill="surface-1" clip={9}>
-            {group.models.map((model, index) => modelRow(view, model, entries, server, index))}
-          </col>
+          <box w="full" cols={columns} gap={0} radius={9} border="border-base" fill="surface-1" clip={9}>
+            {group.models.map((model, index) => modelRow(view, model, entries, server, index < columns))}
+          </box>
         ) : null}
       </col>
     )
@@ -267,7 +270,7 @@ export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
           {!visible.length && !loading ? <text color="text-weak" wrap>{t("empty")}</text> : null}
           {visible.length ? (
             <col key="odm-model-tester-groups" w="full" grow={1} minH={100} shrink gap={10} scrollY px={1}>
-              {groups.map((group) => providerGroup(view, group, entries, server))}
+              {groups.map((group) => providerGroup(view, group, entries, server, !!query, Layout.Narrow() ? 1 : 2))}
             </col>
           ) : null}
           {result ? (
@@ -291,10 +294,7 @@ export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
     )
   }
 
-  editor.Changed.Connect(() => {
-    collapsed.clear()
-    changed.Fire()
-  })
+  editor.Changed.Connect(() => changed.Fire())
   history.Changed.Connect(badges)
   I18n.Changed.Connect(() => { badges(); changed.Fire() })
   Models.Changed.Connect(() => changed.Fire())
@@ -306,11 +306,46 @@ export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
   task.defer(badges)
   hub.onReplaced(ID, dismiss)
   ctx.AddDialog({ id: ID, title: t("title"), size: "x-large", onDismiss: dismiss,
-    render: (view) => view.Memo(ID, `${changed.Version()}:${editor.Version()}:${history.Version()}`, () => render(view)) })
+    render: (view) => view.Memo(ID, `${load}:${changed.Version()}:${editor.Version()}:${history.Version()}:${Layout.Narrow()}`, () => render(view)) })
   ctx.AddCommand({ id: "open-model-tester", title: t("open"), keywords: "test enabled models latency", slash: { name: "test-models" }, run: open })
-  addSidebarAction(ctx, hub, { id: ID, order: 10, icon: "flask", label: () => t("shortTitle"), run: () => {
+  // Enabled chat models across providers; the same model id offered by several providers counts once.
+  let modelTotal: { server: string; count: number } | undefined
+  let countVersion = 0
+  function countModels() {
+    const server = currentServer(Servers)
+    const version = ++countVersion
+    task.spawn(async () => {
+      try {
+        const response = await Server.RpcAsync(ID, "list", {}, { server, timeout: 10 })
+        const catalog: ModelTarget[] | undefined = unwrapResponse(response)
+        if (version !== countVersion || !response.ok || !Array.isArray(catalog)) return
+        modelTotal = { server, count: new Set(catalog.map((model) => model.id.toLowerCase())).size }
+        changed.Fire()
+      } catch {
+        // Keep the last count.
+      }
+    })
+  }
+  let countTimer: TaskHandle | undefined
+  function scheduleCount() {
+    if (countTimer) task.cancel(countTimer)
+    countTimer = task.delay(1, () => {
+      countTimer = undefined
+      countModels()
+    })
+  }
+  Models.Changed.Connect(scheduleCount)
+  Servers.Changed.Connect(scheduleCount)
+  task.defer(countModels)
+
+  addSidebarAction(ctx, hub, { id: ID, order: 10, icon: "flask", label: () => t("shortTitle"),
+    summary: () => {
+      changed.Version()
+      return modelTotal && modelTotal.server === currentServer(Servers) ? t("modelCount", { count: modelTotal.count }) : undefined
+    },
+    run: () => {
     if (Dialog.IsOpen(ID)) close()
     else open()
   } })
-  ctx.Disposing.Connect(() => { clearInterval(badgeTimer); cancel(false) })
+  ctx.Disposing.Connect(() => { clearInterval(badgeTimer); if (countTimer) task.cancel(countTimer); cancel(false) })
 }

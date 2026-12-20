@@ -7,6 +7,8 @@
   "common.untitled": "Untitled session",
 
   "manager.title": "Session Manager",
+  "manager.sessionCount.one": "{{count}} session",
+  "manager.sessionCount.other": "{{count}} sessions",
   "manager.description": "Open a session to switch to it. Unfavorite only removes it from this list. Clearing permanently deletes unfavorited, non-archived root sessions and their child sessions from the built-in service across projects.",
   "manager.open": "Open Session Manager",
   "manager.openSession": "Open",
