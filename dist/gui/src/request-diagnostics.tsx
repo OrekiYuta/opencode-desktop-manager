@@ -192,7 +192,7 @@ export function setupRequestDiagnostics(ctx: WindowContext): void {
   ctx.AddSlot({
     id: "request-diagnostics",
     at: "session.header",
-    order: 20,
+    order: 11,
     render(view, props) {
       const sessionId = props.sessionId
       if (!sessionId) return null
