@@ -7,7 +7,13 @@ Instructions for agents working on this repository. Follow them for every featur
 The GUI is a Rune Psychoscript `plugin.toml` plugin for OpenCode Desktop 2.6.4+
 (contract 1.22). `main` is the released branch.
 
-- Work on `main` and push to `origin/main`.
+- Develop each feature on its own branch named `feature/rune-gui/<name>`, created from
+  `main` (for example `feature/rune-gui/dock-window`).
+- When the feature is verified, merge it into `main` with `git merge --no-ff`, push
+  `origin/main`, then delete the feature branch locally and on `origin`.
+- `archive/*` branches are read-only history. Never commit to, rebase, or delete them:
+  - `archive/opencode-2.5.0-electron/<name>` — the legacy Electron plugin's feature branches.
+  - `archive/rune-gui-migration` — the branch that rewrote the GUI for Rune.
 - The installed plugin config uses the published package
   `github:OrekiYuta/opencode-desktop-manager`.
 
@@ -93,7 +99,8 @@ style(session-manager): clarify project and session hierarchy
 - Write the summary in the imperative mood, lowercase, with no trailing period.
 - Keep the subject short; put details in the body when needed.
 - Stage only the files that belong to the change.
-- Push to `origin/main` with the repository's existing credentials. Do not rewrite the
+- Push the feature branch while you work, then merge it into `main` and push `origin/main`
+  with the repository's existing credentials. Do not rewrite the
   remote URL to embed a token.
 
 ### 4. Finish the release
