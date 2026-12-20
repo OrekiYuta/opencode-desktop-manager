@@ -1,34 +1,15 @@
 import type { DialogHub } from "./dialog-hub"
 import { HANDOFF_TTL, canReceiveHandoff, type WindowHandoff } from "./shared/window-handoff"
+import { NEW_WINDOW_SCRIPT, runWindowScript } from "./macos-window"
 import { addSidebarAction } from "./sidebar-action"
 import { currentServer } from "./util"
-
-// Press the menu item with the ⇧⌘N shortcut, so a localized title still matches.
-const NEW_WINDOW_SCRIPT = `tell application "System Events"
-  set procs to application processes whose bundle identifier is "ai.opencode.desktop"
-  if procs is {} then error "OpenCode is not running"
-  set p to item 1 of procs
-  repeat with top in menu bar items of menu bar 1 of p
-    try
-      repeat with m in menu items of menu 1 of top
-        try
-          if value of attribute "AXMenuItemCmdChar" of m is "N" and value of attribute "AXMenuItemCmdModifiers" of m is 1 then
-            click m
-            return "ok"
-          end if
-        end try
-      end repeat
-    end try
-  end repeat
-  error "New Window menu item not found"
-end tell`
 
 /**
  * Queue the session in process memory shared by every window, then open a window with the app's
  * native New Window menu item. The new window opens the queued session.
  */
 export function setupNewWindow(ctx: WindowContext, hub: DialogHub) {
-  const { App, I18n, Process, Servers, Sessions, Store, System, Tabs, Toast } = ctx.services
+  const { App, I18n, Servers, Sessions, Store, System, Tabs, Toast } = ctx.services
   if (App.Platform === "web") return
   const handoff = Store.Memory<WindowHandoff | null>("new-window-handoff", null)
   const t = (key: string) => I18n.T(`window.${key}`)
@@ -37,24 +18,13 @@ export function setupNewWindow(ctx: WindowContext, hub: DialogHub) {
   let queued: ToastHandle | undefined
   let sent: string | undefined
 
-  /** Plugins cannot open app windows, so press the app's own File → New Window item, as the legacy GUI did. */
-  async function clickNewWindow(): Promise<boolean> {
-    if (App.Platform !== "macos") return false
-    try {
-      const result = await Process.RunAsync({ program: "/usr/bin/osascript", args: ["-e", NEW_WINDOW_SCRIPT], timeout: 10 })
-      return result.ok
-    } catch {
-      return false
-    }
-  }
-
   function openInNewWindow(server: string, sessionId: string) {
     const token = System.RandomId()
     queued?.Dismiss()
     sent = token
     handoff.Set({ token, server, sessionId, requestedAt: System.Now(), windowCount: App.HostWindowCount() })
     task.spawn(async () => {
-      if (await clickNewWindow()) return
+      if (await runWindowScript(ctx, NEW_WINDOW_SCRIPT)) return
       if (handoff.Get()?.token !== token) return
       queued = Toast.Show({
         title: t("queued"),
@@ -73,7 +43,7 @@ export function setupNewWindow(ctx: WindowContext, hub: DialogHub) {
   /** A blank window, like the app's File → New Window. */
   function openBlankWindow() {
     task.spawn(async () => {
-      if (!(await clickNewWindow())) Toast.Info(I18n.T("window.nativeHint", { shortcut }))
+      if (!(await runWindowScript(ctx, NEW_WINDOW_SCRIPT))) Toast.Info(I18n.T("window.nativeHint", { shortcut }))
     })
   }
 

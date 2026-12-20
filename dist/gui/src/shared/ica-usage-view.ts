@@ -4,13 +4,13 @@ import type { IcaProviderUsage, IcaUsageStatus } from "../../../src/ica-usage/rp
 export const APPROXIMATE_BASELINE_MS = 12 * 3_600_000
 
 /** Minimal host I18n surface used by the ICA Usage view; tests can pass a stub. */
-export interface IcaUsageI18n {
+interface IcaUsageI18n {
   Number(value: number, format?: { maxFraction?: number }): string
   Date(ms: number, style: "dateTime"): string
 }
 
-export type IcaNumberFormatter = (value: number, maxFraction?: number) => string
-export type IcaDateFormatter = (value: number) => string
+type IcaNumberFormatter = (value: number, maxFraction?: number) => string
+type IcaDateFormatter = (value: number) => string
 
 export function numberFormatter(I18n: IcaUsageI18n): IcaNumberFormatter {
   return (value, maxFraction = 2) => I18n.Number(value, { maxFraction })

@@ -5,7 +5,7 @@ export interface ProjectInfo {
   sandboxes: readonly string[]
 }
 
-export interface ProjectSession {
+interface ProjectSession {
   id: string
   title: string
   projectID?: string
