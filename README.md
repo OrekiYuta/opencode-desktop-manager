@@ -29,8 +29,8 @@ The GUI is a Rune GUI plugin (`rune-gui/`, packaged as `dist/gui/`). The server 
 - **Model Availability Tester** — Test enabled chat models and show their latency or failure
   in the model picker for 24 hours.
 - **ICA Usage** — Track the weekly spend of each ICA API key from the sidebar.
-- **Open session in a new window** — Hand the current session to the next window opened
-  with File → New Window.
+- **Open session in a new window** — Open the current session in a new window. On macOS one
+  click opens the window; elsewhere, open it with File → New Window.
 
 ### Server modules
 
@@ -152,9 +152,11 @@ Provider Proxy. It doesn't save a history; your model provider receives the text
 ## Test model availability
 
 Open **Model Tester** from the sidebar or the command palette (or run `/test-models`). It
-lists the enabled chat models on the current server. Test one model, the models matching a
-search, or all of them; up to three run at a time, and **Cancel tests** stops the run. Tests
-send a short prompt and may use provider credits.
+lists the enabled chat models on the current server in collapsed provider groups; expand a
+group to see its models in two columns, or search to show every match. The sidebar shows the
+number of distinct enabled models. Test one model, the models matching a search, or all of
+them; up to three run at a time, and **Cancel tests** stops the run. Tests send a short prompt
+and may use provider credits.
 
 Results are kept for 24 hours and shown in the tester. The tester also sends them to the
 model picker as badges, but OpenCode Desktop 2.6.4 shows plugin badges only in its full model
@@ -193,9 +195,11 @@ Options (in the plugin's `options` object):
 ## Open a session in a new window
 
 Use the **Open session in a new window** button in the session header, or the command of the
-same name, then choose **File → New Window** (⇧⌘N, or Ctrl+Shift+N). The new window opens
-the session. The request expires after 60 seconds and can be cancelled from its
-notification. OpenCode Desktop doesn't let plugins open windows themselves.
+same name. On macOS the plugin chooses **File → New Window** for you through System Events and
+the new window opens the session; the first time, macOS asks to let OpenCode control System
+Events. If that isn't allowed, or on Windows and Linux, a notification asks you to choose
+**File → New Window** (⇧⌘N, or Ctrl+Shift+N) yourself. The request expires after 60 seconds
+and can be cancelled from its notification.
 
 ## View Copilot Usage
 

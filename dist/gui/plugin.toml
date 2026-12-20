@@ -4,7 +4,7 @@ version = "0.3.0"
 contract = "1.22"
 entry = "src/init.tsx"
 description = "Session manager, favorites, Copilot usage and WorkBuddy check-in for OpenCode Desktop."
-capabilities = ["server-write"]
+capabilities = ["server-write", "process"]
 
 [[stores]]
 name = "favorites"
