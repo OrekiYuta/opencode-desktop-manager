@@ -44,7 +44,6 @@ The GUI is a Rune GUI plugin (`rune-gui/`, packaged as `dist/gui/`). The server 
 - **Request Diagnostics** — Per-session request diagnostics service and RPCs.
 - **WorkBuddy** — Account auth/provider integration and usage RPCs.
 
-
 ## Installation
 
 ### Method 1: GitHub Package (Recommended)
