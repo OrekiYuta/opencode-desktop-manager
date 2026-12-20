@@ -1,4 +1,5 @@
 import type { DialogHub } from "./dialog-hub"
+import { createStyle, type Accent } from "./style"
 
 export function sidebarActionKey(id: string): string {
   return `odm-action-${id}`
@@ -8,6 +9,8 @@ interface SidebarAction {
   id: string
   order: number
   icon: string
+  /** The feature color of the icon. */
+  accent: Accent
   label: () => string
   summary?: () => string | undefined
   /** Hover text; defaults to the label. */
@@ -32,6 +35,8 @@ export function addSidebarAction(ctx: WindowContext, hub: DialogHub, action: Sid
   registries.set(ctx, actions)
   // A hot reload keeps memoized nodes whose version is unchanged, along with the old script's handlers.
   const load = ctx.GetService("System").RandomId()
+  const theme = ctx.CreateSignal()
+  const style = createStyle(ctx, theme)
   ctx.AddSlot({
     id: "odm-actions",
     at: "sidebar.footer",
@@ -44,7 +49,7 @@ export function addSidebarAction(ctx: WindowContext, hub: DialogHub, action: Sid
         help: item.help?.(),
         active: hub.active() === item.id,
       }))
-      const version = items.map(({ item, label, summary, help, active }) => `${item.id}|${label}|${summary ?? ""}|${help ?? ""}|${active}`).join("\n")
+      const version = `${style.version()}|${theme.Version()}\n` + items.map(({ item, label, summary, help, active }) => `${item.id}|${label}|${summary ?? ""}|${help ?? ""}|${active}`).join("\n")
       return view.Memo("odm-actions", `${load}\n${version}`, () => (
         <box key="odm-actions" w="full" cols={COLUMNS} gap={4}>
           {items.map(({ item, label, summary, help, active }) => {
@@ -67,7 +72,7 @@ export function addSidebarAction(ctx: WindowContext, hub: DialogHub, action: Sid
                 press="surface-press"
                 onPress={view.Handler(item.run)}
               >
-                <icon size={14} color="icon-base">
+                <icon size={15} color={style.color(item.accent)}>
                   {item.icon}
                 </icon>
                 <col grow={1} minW={0} shrink gap={0}>

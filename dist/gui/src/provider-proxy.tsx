@@ -1,6 +1,6 @@
-import ui from "@opencode/ui"
 import type { ProviderProxyHealth, ProviderProxyState, ProviderProxyTestResult, ProviderProxyModelTestResult } from "../../src/provider-proxy/types"
 import type { DialogHub } from "./dialog-hub"
+import { createStyle } from "./style"
 import { addSidebarAction } from "./sidebar-action"
 import { addWideDialog, type DialogControls } from "./wide-dialog"
 import { addableProviders, displayedProviders, updateSelection } from "./shared/proxy-selection"
@@ -23,15 +23,9 @@ export function setupProviderProxy(ctx: WindowContext, hub: DialogHub): void {
   const { Composer, I18n, Layout, Server, Servers, System } = ctx.services
   // A hot reload keeps memoized nodes, and the old script's handlers, when their version is unchanged.
   const load = System.RandomId()
-  // Legacy tints: the focus color for steps and selection, the warning color for notes.
-  const ACCENT_SOFT = ui.hex("#608DD91A")
-  const ACCENT_FAINT = ui.hex("#608DD90A")
-  const ACCENT_SELECTED = ui.hex("#608DD912")
-  const ACCENT_BORDER = ui.hex("#608DD959")
-  const WARNING_SOFT = ui.hex("#BD8A2412")
-  const WARNING_BORDER = ui.hex("#BD8A2459")
   const url = ctx.CreateEditor("")
   const changed = ctx.CreateSignal()
+  const style = createStyle(ctx, changed)
   const t = (key: string, args?: Record<string, string | number>) => I18n.T(`proxy.${key}`, args)
   I18n.Changed.Connect(() => changed.Fire())
   url.Changed.Connect(() => {
@@ -255,7 +249,7 @@ export function setupProviderProxy(ctx: WindowContext, hub: DialogHub): void {
   function stepTitle(key: string, step: string, title: string): UiNode {
     return (
       <row key={key} gap={8} align="center">
-        <box w={22} h={22} center radius={6} fill={ACCENT_SOFT}>
+        <box w={22} h={22} center radius={6} fill={style.tint("gold")}>
           <text size={11} weight="semibold">{step}</text>
         </box>
         <text size={13} weight="semibold" wrap>{title}</text>
@@ -266,7 +260,7 @@ export function setupProviderProxy(ctx: WindowContext, hub: DialogHub): void {
   function columnHeading(key: string, step: string, title: string, subtitle: string): UiNode {
     return (
       <row key={key} w="full" gap={10} align="center">
-        <box w={29} h={29} center radius={15} fill={ACCENT_SOFT} border={ACCENT_BORDER}>
+        <box w={29} h={29} center radius={15} fill={style.tint("gold")} border={style.edge("gold")}>
           <text size={11} weight="bold">{step}</text>
         </box>
         <col grow={1} shrink minW={0} gap={2}>
@@ -282,7 +276,7 @@ export function setupProviderProxy(ctx: WindowContext, hub: DialogHub): void {
   }
 
   function note(key: string, children: (UiNode | null)[], role?: "alert"): UiNode {
-    return <col key={key} role={role} w="full" gap={6} px={14} py={12} radius={9} border={WARNING_BORDER} fill={WARNING_SOFT}>{children}</col>
+    return <col key={key} role={role} w="full" gap={6} px={14} py={12} radius={9} border={style.edge("warning")} fill={style.tint("warning")}>{children}</col>
   }
 
   function recovery(view: View): UiNode {
@@ -322,7 +316,7 @@ export function setupProviderProxy(ctx: WindowContext, hub: DialogHub): void {
     const routeState = `${active ? t("activeSelected") : t("activeNone")}${entry.available ? "" : t("unavailableSuffix")}`
     return (
       <frame key={`provider-${entry.id}`} direction="row" w="full" minH={50} px={12} py={7} gap={12} align="center" justify="between" wrap
-        fill={checked ? ACCENT_SELECTED : undefined} border="border-base" borderSides={[index === 0 ? 0 : 1, 0, 0, 0]}
+        fill={checked ? style.faint("gold") : undefined} border="border-base" borderSides={[index === 0 ? 0 : 1, 0, 0, 0]}
         opacity={entry.available ? 1 : 0.75}>
         <row key="choice" grow={1} shrink minW={0} gap={10} align="center" wrap>
           <text size={13} truncate>{entry.name}</text>
@@ -425,7 +419,7 @@ export function setupProviderProxy(ctx: WindowContext, hub: DialogHub): void {
                   const result = results.find((item) => item.modelID === model.id)
                   return (
                     <col key={`model-${model.id}`} grow={1} shrink w={narrow() ? "full" : "45%"} minW={narrow() ? 0 : 180} gap={4} clip pad={9} radius={7}
-                      border={checked ? ACCENT_BORDER : "border-base"} fill={checked ? ACCENT_SELECTED : "bg-base"}>
+                      border={checked ? style.edge("gold") : "border-base"} fill={checked ? style.tint("gold") : "bg-base"}>
                       <checkbox key="check" w="full" shrink minW={0} text={model.name} description={model.id} help={`${model.name} · ${model.id}`} checked={checked}
                         disabled={busy || (models.length >= MAX_MODELS && !checked)}
                         onChange={view.Handler(({ checked }) => toggleModel(model.id, checked === true))} />
@@ -441,8 +435,8 @@ export function setupProviderProxy(ctx: WindowContext, hub: DialogHub): void {
             ) : <text key="empty" w="full" pad={18} size={13} color="text-weak" textAlign="center" wrap>{t("noModels")}</text>}
             {weak("count", t("modelCount", { count: models.length }))}
             <row key="action" w="full" gap={10} align="center" wrap>
-              <button key="test" text={t("testModels")} variant="contrast" size="small" loading={running === "models"}
-                disabled={busy || !models.length} onPress={view.Handler(testModels)} />
+              {style.button(view, { key: "test", text: t("testModels"), accent: "gold", small: true, loading: running === "models",
+                disabled: busy || !models.length, onPress: testModels })}
               <text size={13} color="text-weak" shrink minW={0} wrap>{t("costNote")}</text>
             </row>
           </col>
@@ -484,7 +478,7 @@ export function setupProviderProxy(ctx: WindowContext, hub: DialogHub): void {
                 {connectionColumn(view, current)}
               </col>
               <frame key="model-column" direction="col" w={stacked ? "full" : "59%"} grow={stacked ? undefined : 118} minW={0} shrink
-                px={stacked ? 14 : 18} py={stacked ? 14 : 16} fill={ACCENT_FAINT} border="border-base"
+                px={stacked ? 14 : 18} py={stacked ? 14 : 16} fill={style.faint("gold")} border="border-base"
                 borderSides={stacked ? [1, 0, 0, 0] : [0, 0, 0, 1]}>
                 {modelColumn(view, current)}
               </frame>
@@ -500,8 +494,8 @@ export function setupProviderProxy(ctx: WindowContext, hub: DialogHub): void {
         </col>
         <divider />
         <row key="footer" justify="end" gap={8} px={16} py={10}>
-          <button key="save" text={t("save")} variant="contrast" loading={running === "save"}
-            disabled={loading || !current || current.recoveryRequired || !!running} onPress={view.Handler(save)} />
+          {style.button(view, { key: "save", text: t("save"), accent: "gold", loading: running === "save",
+            disabled: loading || !current || !!current.recoveryRequired || !!running, onPress: save })}
           {controls.footerClose()}
         </row>
       </col>
@@ -567,11 +561,11 @@ export function setupProviderProxy(ctx: WindowContext, hub: DialogHub): void {
     closeLabel: () => I18n.T("common.close"),
     close,
     render: (view, controls) =>
-      view.Memo(ID, `${load}:${revision}:${changed.Version()}:${url.Version()}:${Layout.Narrow()}`, () => render(view, controls)),
+      view.Memo(ID, `${load}:${revision}:${changed.Version()}:${url.Version()}:${Layout.Narrow()}:${style.version()}`, () => render(view, controls)),
   })
   hub.onReplaced(ID, dismiss)
   ctx.AddCommand({ id: "open-provider-proxy", title: t("open"), slash: { name: "provider-proxy" }, run: open })
-  addSidebarAction(ctx, hub, { id: ID, order: 40, icon: "globe", label: () => t("title"), summary: healthSummary, help: healthDetail,
+  addSidebarAction(ctx, hub, { id: ID, order: 40, icon: "globe", accent: "gold", label: () => t("title"), summary: healthSummary, help: healthDetail,
     run: () => {
       if (isOpen()) close()
       else open()

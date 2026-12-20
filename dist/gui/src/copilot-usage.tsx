@@ -1,5 +1,6 @@
 import type { DialogHub } from "./dialog-hub"
 import { addSidebarAction } from "./sidebar-action"
+import { createStyle, type Accent } from "./style"
 import { formatDate, formatNumber, parseDate, unwrapResponse } from "./util"
 
 interface UsageQuota {
@@ -51,6 +52,7 @@ export function setupCopilotUsage(ctx: WindowContext, hub: DialogHub): void {
   const Dialog = ctx.GetService("Dialog")
 
   const changed = ctx.CreateSignal()
+  const style = createStyle(ctx, changed)
   let result: UsageResult | undefined
   let loading = false
   let failed = false
@@ -102,22 +104,13 @@ export function setupCopilotUsage(ctx: WindowContext, hub: DialogHub): void {
     const value = Math.max(0, Math.min(100, percent))
     return (
       <box key="meter" w="full" h={10} radius={5} fill="surface-3">
-        <box key="meter-fill" h={10} w={`${value}%`} radius={5} fill="accent" />
+        <box key="meter-fill" h={10} w={`${value}%`} radius={5} fill={style.color(value >= 100 ? "danger" : value >= 80 ? "warning" : "purple")} />
       </box>
     )
   }
 
-  function stat(key: string, label: string, value: string): UiNode {
-    return (
-      <col key={key} grow={1} w="30%" minW={96} gap={4}>
-        <text size={12} color="text-weak" wrap>
-          {label}
-        </text>
-        <text size={16} weight="semibold" tabular wrap>
-          {value}
-        </text>
-      </col>
-    )
+  function stat(key: string, label: string, value: string, accent: Accent): UiNode {
+    return style.stat({ key, accent, label, value })
   }
 
   function timeRow(key: string, label: string, value: string): UiNode {
@@ -195,8 +188,8 @@ export function setupCopilotUsage(ctx: WindowContext, hub: DialogHub): void {
       <row key="account" w="full" gap={12} align="center" justify="end" wrap>
         {data ? (
           <row key="identity" grow={1} shrink minW={160} gap={12} align="center">
-            <box key="avatar" w={36} h={36} center radius={9} fill="bg-base" border="border-base">
-              <icon size={18} color="icon-base">
+            <box key="avatar" w={36} h={36} center radius={9} fill={style.tint("purple")} border={style.edge("purple")}>
+              <icon size={18} color={style.color("purple")}>
                 {"github"}
               </icon>
             </box>
@@ -243,7 +236,7 @@ export function setupCopilotUsage(ctx: WindowContext, hub: DialogHub): void {
     const stale = result?.stale || (failed && result?.data)
     if (error || stale) {
       body.push(
-        <col key="feedback" role="status" gap={4} pad={10} radius={6} border="border-base" fill="bg-base">
+        <col key="feedback" role="status" gap={4} pad={10} radius={8} border={style.edge(error ? "danger" : "warning")} fill={style.tint(error ? "danger" : "warning")}>
           {error ? (
             <text size={12} color="status-danger-strong" wrap>
               {error}
@@ -275,11 +268,11 @@ export function setupCopilotUsage(ctx: WindowContext, hub: DialogHub): void {
           )}
           {typeof percent === "number" ? meter(percent) : null}
         </col>,
-        <row key="stats" w="full" gap={12} wrap>
-          {stat("used", I18n.T("usage.used"), number(creditMode ? quota?.creditsUsed : null))}
-          {stat("remaining", I18n.T("usage.remaining"), number(creditMode ? quota?.remaining : null))}
-          {stat("total", I18n.T("usage.total"), number(creditMode ? quota?.entitlement : null))}
-        </row>,
+        style.tray("stats", 3, [
+          stat("used", I18n.T("usage.used"), number(creditMode ? quota?.creditsUsed : null), "purple"),
+          stat("remaining", I18n.T("usage.remaining"), number(creditMode ? quota?.remaining : null), "success"),
+          stat("total", I18n.T("usage.total"), number(creditMode ? quota?.entitlement : null), "slate"),
+        ]),
         <col key="times" w="full" gap={12}>
           <divider />
           <col key="rows" w="full" gap={8}>
@@ -322,7 +315,7 @@ export function setupCopilotUsage(ctx: WindowContext, hub: DialogHub): void {
     title: I18n.T("usage.title"),
     size: "normal",
     render: (view) =>
-      view.Memo("usage", `${changed.Version()}|${result?.fetchedAt ?? 0}|${loading}|${failed}`, () =>
+      view.Memo("usage", `${changed.Version()}|${result?.fetchedAt ?? 0}|${loading}|${failed}|${style.version()}`, () =>
         usageDialog(view),
       ),
     onDismiss: () => {
@@ -333,7 +326,7 @@ export function setupCopilotUsage(ctx: WindowContext, hub: DialogHub): void {
   addSidebarAction(ctx, hub, {
     id: "copilot-usage",
     order: 60,
-    icon: "github",
+    icon: "github", accent: "purple",
     label: () => I18n.T("usage.title"),
     summary: usageSummary,
     run: () => {

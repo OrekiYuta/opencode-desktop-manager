@@ -1,5 +1,6 @@
 import type { DiagnosticsSummaryResult, RequestDiagnosticsRecord } from "../../src/request-diagnostics/types"
 import { isRetrying, kindKey, latestAttempt, requestAttempts, requestState, type RequestState } from "./shared/request-diagnostics-view"
+import { createStyle, type Accent } from "./style"
 import { currentServer, unwrapResponse } from "./util"
 
 const ID = "request-diagnostics"
@@ -9,6 +10,7 @@ type Target = { sessionID: string; server: string; directory: string }
 export function setupRequestDiagnostics(ctx: WindowContext): void {
   const { Dialog, I18n, Layout, Server, Servers, Sessions } = ctx.services
   const changed = ctx.CreateSignal()
+  const style = createStyle(ctx, changed)
   const t = (key: string, args?: Record<string, string | number>) => I18n.T(`diagnostics.${key}`, args)
   I18n.Changed.Connect(() => changed.Fire())
 
@@ -108,11 +110,16 @@ export function setupRequestDiagnostics(ctx: WindowContext): void {
     return key ? t(key) : record.kind
   }
 
-  const STATE: Record<RequestState, { badge: "success" | "danger" | "warning" | "neutral"; color: Color }> = {
-    success: { badge: "success", color: "status-success" },
-    fail: { badge: "danger", color: "status-danger" },
-    retrying: { badge: "warning", color: "status-warning" },
+  const STATE: Record<RequestState, { badge: "success" | "danger" | "warning" | "neutral"; color: Color; accent?: Accent }> = {
+    success: { badge: "success", color: "status-success", accent: "success" },
+    fail: { badge: "danger", color: "status-danger", accent: "danger" },
+    retrying: { badge: "warning", color: "status-warning", accent: "warning" },
     pending: { badge: "neutral", color: "text-weaker" },
+  }
+
+  function cardColors(state: RequestState): { fill: Color; border: Color } {
+    const accent = STATE[state].accent
+    return accent ? { fill: style.faint(accent), border: style.edge(accent) } : { fill: "surface-1", border: "border-weak" }
   }
 
   function stateBadge(state: RequestState, label = t(state)) {
@@ -167,7 +174,7 @@ export function setupRequestDiagnostics(ctx: WindowContext): void {
           {last ? null : <frame w={2} grow={1} mt={4} fill="border-weak" />}
         </col>
         <frame direction="col" grow={1} shrink minW={0} mb={10} gap={8} pad={10} radius={8}
-          role="button" focusable fill="surface-1" border="border-weak" borderWidth={1} hover="surface-hover" press="surface-press"
+          role="button" focusable {...cardColors(state)} borderWidth={1} hover="surface-hover" press="surface-press"
           label={t("requestLabel", { status: t(state), time: time(record.startTime), model: record.model.id })}
           onPress={view.Handler(() => { selected = record.id; changed.Fire() })}>
           <row w="full" gap={8} align="center" justify="between">
@@ -208,7 +215,7 @@ export function setupRequestDiagnostics(ctx: WindowContext): void {
   function section(title: string, body: UiNode) {
     return (
       <col key={title} w="full" gap={8}>
-        <text size={11} weight="semibold" color="text-weak">{title.toUpperCase()}</text>
+        <text size={13} color="text-weak">{title}</text>
         {body}
       </col>
     )
@@ -248,7 +255,7 @@ export function setupRequestDiagnostics(ctx: WindowContext): void {
             {attempts.map((attempt, index) => {
               const status: RequestState = attempt.status
               return (
-                <col key={`attempt:${attempt.attempt}`} w="full" gap={8} pad={10} radius={8} fill="surface-1" border="border-weak">
+                <col key={`attempt:${attempt.attempt}`} w="full" gap={8} pad={10} radius={8} {...cardColors(status)}>
                   <row w="full" gap={8} align="center">
                     <text size={13} weight="semibold" mono tabular>{`#${attempt.attempt}`}</text>
                     {stateBadge(status, status === "pending" ? t("inProgress") : t(status))}
@@ -274,13 +281,9 @@ export function setupRequestDiagnostics(ctx: WindowContext): void {
     )
   }
 
-  function count(label: string, value: number | undefined, color?: Color) {
-    return (
-      <col key={label} grow={1} minW={70} gap={2} px={12} py={8}>
-        <text size={12} color="text-weak" noWrap>{label}</text>
-        <text size={20} weight="bold" mono tabular color={color}>{value === undefined ? "—" : I18n.Number(value)}</text>
-      </col>
-    )
+  function count(label: string, value: number | undefined, accent: Accent) {
+    return style.stat({ key: label, accent, label, value: value === undefined ? "—" : I18n.Number(value),
+      valueColor: accent === "danger" && value ? style.color("danger") : undefined })
   }
 
   function panel(view: View, props: PanelProps) {
@@ -308,11 +311,11 @@ export function setupRequestDiagnostics(ctx: WindowContext): void {
             </row>
             {!live ? <text color="text-weak" wrap>{t("waiting")}</text> : null}
             {data && data.monitoring !== "active" ? <text color="status-warning" wrap>{t(data.monitoring)}</text> : null}
-            <row w="full" radius={8} fill="surface-1" border="border-weak" wrap>
-              {count(t("total"), counted ? data.totalCount : undefined)}
-              {count(t("success"), counted ? data.successCount : undefined)}
-              {count(t("fail"), counted ? data.failedCount : undefined, "status-danger")}
-            </row>
+            {style.tray("counts", 3, [
+              count(t("total"), counted ? data.totalCount : undefined, "slate"),
+              count(t("success"), counted ? data.successCount : undefined, "success"),
+              count(t("fail"), counted ? data.failedCount : undefined, "danger"),
+            ])}
             <segmented value={filter} showLabels items={(["all", "fail", "success"] as const).map((id) => ({ id, label: t(id) }))}
               onChange={view.Handler(({ value }) => {
                 if (value === "all" || value === "fail" || value === "success") { filter = value; changed.Fire() }
