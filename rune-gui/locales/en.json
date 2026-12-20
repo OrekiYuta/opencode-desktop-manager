@@ -314,6 +314,8 @@
   "tester.progress": "Testing… {{done}} / {{total}}",
   "tester.finished": "{{passed}} of {{total}} model tests succeeded.",
 
+  "window.new": "New Window",
+  "window.newDescription": "Open another window to use two sessions side by side",
   "window.session": "Open session in a new window",
   "window.nativeHint": "Choose File → New Window ({{shortcut}}).",
   "window.queued": "Session ready for the next new window",

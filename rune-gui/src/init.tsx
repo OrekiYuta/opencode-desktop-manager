@@ -20,5 +20,5 @@ export default plugin.defineWindow((ctx) => {
   setupRightPhrase(ctx, hub)
   setupModelTester(ctx, hub)
   setupIcaUsage(ctx, hub)
-  setupNewWindow(ctx)
+  setupNewWindow(ctx, hub)
 })
