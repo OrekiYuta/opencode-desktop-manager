@@ -216,7 +216,7 @@ export function setupIcaUsage(ctx: WindowContext, hub: DialogHub): void {
 
   addSidebarAction(ctx, hub, {
     id: ID,
-    order: 70,
+    order: 50,
     icon: "status",
     label: () => t("title"),
     summary: () => {

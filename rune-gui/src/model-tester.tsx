@@ -240,7 +240,7 @@ export function setupModelTester(ctx: WindowContext, hub: DialogHub) {
   ctx.AddDialog({ id: ID, title: t("title"), size: "x-large", onDismiss: dismiss,
     render: (view) => view.Memo(ID, `${changed.Version()}:${editor.Version()}:${history.Version()}`, () => render(view)) })
   ctx.AddCommand({ id: "open-model-tester", title: t("open"), keywords: "test enabled models latency", slash: { name: "test-models" }, run: open })
-  addSidebarAction(ctx, hub, { id: ID, order: 60, icon: "flask", label: () => t("shortTitle"), run: () => {
+  addSidebarAction(ctx, hub, { id: ID, order: 10, icon: "flask", label: () => t("shortTitle"), run: () => {
     if (Dialog.IsOpen(ID)) close()
     else open()
   } })

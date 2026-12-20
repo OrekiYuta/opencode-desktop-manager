@@ -901,7 +901,7 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
 
   addSidebarAction(ctx, hub, {
     id: "session-manager",
-    order: 10,
+    order: 30,
     label: () => I18n.T("manager.title"),
     icon: "bullet-list",
     run: () => {

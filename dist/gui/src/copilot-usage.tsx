@@ -332,7 +332,7 @@ export function setupCopilotUsage(ctx: WindowContext, hub: DialogHub): void {
 
   addSidebarAction(ctx, hub, {
     id: "copilot-usage",
-    order: 20,
+    order: 60,
     icon: "github",
     label: () => I18n.T("usage.title"),
     summary: usageSummary,

@@ -636,7 +636,7 @@ export function setupWorkBuddy(ctx: WindowContext, hub: DialogHub): void {
 
   addSidebarAction(ctx, hub, {
     id: "workbuddy-usage",
-    order: 30,
+    order: 70,
     icon: "brain",
     label: () => I18n.T("workbuddy.shortTitle"),
     summary: () => {

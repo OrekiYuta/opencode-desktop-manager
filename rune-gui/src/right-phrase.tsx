@@ -312,7 +312,7 @@ export function setupRightPhrase(ctx: WindowContext, hub: DialogHub) {
   ctx.AddDialog({ id: ID, size: "x-large", title: t("title"), onDismiss: dismiss,
     render: (view) => view.Memo(ID, `${load}:${changed.Version()}:${editor.Version()}:${Layout.Narrow()}`, () => render(view)) })
   ctx.AddCommand({ id: "open-right-phrase", title: t("open"), slash: { name: ID, arguments: true }, run: open })
-  addSidebarAction(ctx, hub, { id: ID, order: 50, icon: "speech-bubble", label: () => t("title"), run: () => {
+  addSidebarAction(ctx, hub, { id: ID, order: 20, icon: "speech-bubble", label: () => t("title"), run: () => {
     if (Dialog.IsOpen(ID)) close()
     else open()
   } })

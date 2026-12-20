@@ -33,10 +33,10 @@ export function addSidebarAction(ctx: WindowContext, hub: DialogHub, action: Sid
           label={summary ? `${label}: ${summary}` : label}
           focusable
           w="full"
-          minH={30}
-          px={10}
-          py={5}
-          gap={8}
+          minH={22}
+          px={8}
+          py={2}
+          gap={7}
           align="center"
           radius={7}
           fill={active ? "surface-selected" : "surface-1"}
@@ -44,15 +44,15 @@ export function addSidebarAction(ctx: WindowContext, hub: DialogHub, action: Sid
           press="surface-press"
           onPress={view.Handler(action.run)}
         >
-          <icon size={16} color="icon-base">
+          <icon size={14} color="icon-base">
             {action.icon}
           </icon>
-          <col grow={1} minW={0} shrink gap={1}>
-            <text size={12} weight="medium" wrap>
+          <col grow={1} minW={0} shrink gap={0}>
+            <text size={12} weight="medium" lineHeight={15} wrap>
               {label}
             </text>
             {summary ? (
-              <text size={11} color="text-weak" tabular wrap>
+              <text size={11} color="text-weak" lineHeight={14} tabular wrap>
                 {summary}
               </text>
             ) : null}
