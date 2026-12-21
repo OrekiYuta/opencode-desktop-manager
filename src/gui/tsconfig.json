@@ -1,5 +1,0 @@
-{
-  "extends": "@opencode/rune-types/gui-experimental/tsconfig.json",
-  "compilerOptions": { "skipLibCheck": true },
-  "include": ["src/**/*.ts", "src/**/*.tsx"]
-}

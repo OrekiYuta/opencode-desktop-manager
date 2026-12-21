@@ -11,12 +11,12 @@
     "dist"
   ],
   "scripts": {
-    "compile:gui": "node src/gui/build.mjs",
-    "compile:server": "esbuild src/server/index.ts --bundle --format=esm --platform=node --target=es2022 --external:@opencode/plugin --outfile=dist/index.js",
+    "compile:gui": "node scripts/build-gui.mjs",
+    "compile:server": "esbuild src/plugin/server/index.ts --bundle --format=esm --platform=node --target=es2022 --external:@opencode/plugin --outfile=dist/index.js",
     "compile": "npm run compile:gui && npm run compile:server",
-    "dev": "node src/gui/build.mjs --watch",
+    "dev": "node scripts/build-gui.mjs --watch",
     "dev:desktop": "node scripts/dev-desktop.mjs",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p src/gui/tsconfig.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.gui.json",
     "test": "node --test \"tests/**/*.test.mjs\""
   },
   "dependencies": {
@@ -24,7 +24,6 @@
   },
   "devDependencies": {
     "@opencode/rune-types": "npm:@opencode/plugin@2.6.4",
-    "effect": "4.1.0",
     "esbuild": "^0.28.0",
     "typescript": "^5.9.0"
   },
