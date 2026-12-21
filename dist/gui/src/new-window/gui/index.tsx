@@ -1,19 +1,20 @@
 import type { DialogHub } from "../../shared/gui/dialog-hub"
 import { HANDOFF_TTL, canReceiveHandoff, type WindowHandoff } from "./handoff"
-import { NEW_WINDOW_SCRIPT, runWindowScript } from "../../shared/gui/native-window/macos"
+import { shortcutLabel } from "./keybind"
+import { newWindowKeybind, openNativeWindow } from "./open-window"
 import { addSidebarAction } from "../../shared/gui/sidebar-action"
 import { currentServer } from "../../shared/gui/util"
 
 /**
  * Queue the session in process memory shared by every window, then open a window with the app's
- * native New Window menu item. The new window opens the queued session.
+ * New Window command. The new window opens the queued session.
  */
 export function setupNewWindow(ctx: WindowContext, hub: DialogHub) {
   const { App, I18n, Servers, Sessions, Store, System, Tabs, Toast } = ctx.services
   if (App.Platform === "web") return
   const handoff = Store.Memory<WindowHandoff | null>("new-window-handoff", null)
   const t = (key: string) => I18n.T(`window.${key}`)
-  const shortcut = App.Platform === "macos" ? "⇧⌘N" : "Ctrl+Shift+N"
+  const shortcut = () => shortcutLabel(newWindowKeybind(ctx), App.Platform)
   const load = System.RandomId()
   let windowStartedAt = System.Now()
   let queued: ToastHandle | undefined
@@ -25,11 +26,11 @@ export function setupNewWindow(ctx: WindowContext, hub: DialogHub) {
     sent = token
     handoff.Set({ token, server, sessionId, requestedAt: System.Now(), windowCount: App.HostWindowCount() })
     task.spawn(async () => {
-      if (await runWindowScript(ctx, NEW_WINDOW_SCRIPT)) return
+      if (await openNativeWindow(ctx)) return
       if (handoff.Get()?.token !== token) return
       queued = Toast.Show({
         title: t("queued"),
-        description: I18n.T("window.nativeHint", { shortcut }),
+        description: I18n.T("window.nativeHint", { shortcut: shortcut() }),
         persistent: true,
         actions: [{ label: I18n.T("common.cancel"), run: () => { if (handoff.Get()?.token === token) handoff.Set(null) } }],
       })
@@ -44,7 +45,7 @@ export function setupNewWindow(ctx: WindowContext, hub: DialogHub) {
   /** A blank window, like the app's File → New Window. */
   function openBlankWindow() {
     task.spawn(async () => {
-      if (!(await runWindowScript(ctx, NEW_WINDOW_SCRIPT))) Toast.Info(I18n.T("window.nativeHint", { shortcut }))
+      if (!(await openNativeWindow(ctx))) Toast.Info(I18n.T("window.nativeHint", { shortcut: shortcut() }))
     })
   }
 
@@ -80,7 +81,7 @@ export function setupNewWindow(ctx: WindowContext, hub: DialogHub) {
   ctx.AddCommand({
     id: "open-session-in-new-window",
     title: t("session"),
-    description: I18n.T("window.nativeHint", { shortcut }),
+    description: I18n.T("window.nativeHint", { shortcut: shortcut() }),
     keywords: "new window side by side",
     requiresSession: true,
     run: () => {
