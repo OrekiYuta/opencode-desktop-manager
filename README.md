@@ -3,7 +3,7 @@
 Personal enhancements for OpenCode Desktop. The Rune GUI targets **OpenCode Desktop 2.6.4 or
 later** (GUI contract 1.22).
 
-The GUI is a Rune GUI plugin (`src/gui/`, packaged as `dist/gui/`). The server bundle in
+The GUI is a Rune GUI plugin (the `gui/` folders under `src/`, packaged as `dist/gui/`). The server bundle in
 `dist/index.js` remains available for existing server modules.
 
 ## Features
@@ -254,12 +254,16 @@ Desktop first. Set `OPENCODE_DESKTOP` if the app is not at
 
 ### Project layout
 
-- `src/gui/` — GUI source, including the manifest, Rune TSX views, pure TypeScript modules
-  (`src/gui/src/shared/`), locales, and icons. `src/gui/build.mjs` copies them into
-  `dist/gui/` unchanged; OpenCode loads `src/init.tsx` and its local modules from that
-  package.
-- `src/server/` — Server modules, bundled into `dist/index.js`.
-- `tests/` — Node unit tests.
+- `src/<feature>/gui/` and `src/<feature>/server/` — One folder per feature, for example
+  `src/provider-proxy/`. Each side has an `index` entry: `gui/index.tsx` exports
+  `setupXxx(ctx, hub)` and `server/index.ts` exports `setupXxxServer(ctx, ...)`.
+- `src/shared/gui/` and `src/shared/server/` — Code used by more than one feature.
+- `src/plugin/` — Entry points that wire the features together: `gui/init.tsx` with the
+  manifest, locales and icons, and `server/index.ts`, bundled into `dist/index.js`.
+- `scripts/build-gui.mjs` — Copies every `gui/` folder into `dist/gui/src/` with the same
+  relative paths, and the manifest, locales and icons into `dist/gui/`.
+- `tests/` — Node unit tests, mirroring `src/` (`tests/<feature>/gui|server/`).
+  `tests/plugin/layout.test.mjs` enforces the folder rules.
 - `dist/` — Tracked build output (`dist/index.js` and `dist/gui/`).
 
 Rune TSX renders native OpenCode nodes and has no DOM or global `Intl`. View callbacks

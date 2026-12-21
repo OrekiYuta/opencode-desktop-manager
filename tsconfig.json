@@ -9,6 +9,6 @@
     "noEmit": true
   },
   "include": [
-    "src/server/**/*.ts"
+    "src/**/server/**/*.ts"
   ]
 }

@@ -1,5 +1,5 @@
 // Launch OpenCode Desktop with dist/gui as a dev plugin folder, so changes skip the trust
-// prompt and hot reload, while src/gui is copied into dist/gui on save.
+// prompt and hot reload, while src/**/gui is copied into dist/gui on save.
 import { spawn, spawnSync } from "node:child_process"
 import { existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
@@ -16,10 +16,10 @@ if (!desktop || !existsSync(desktop)) {
   process.exit(1)
 }
 
-const initial = spawnSync(process.execPath, ["src/gui/build.mjs"], { cwd: root, stdio: "inherit" })
+const initial = spawnSync(process.execPath, ["scripts/build-gui.mjs"], { cwd: root, stdio: "inherit" })
 if (initial.status !== 0) process.exit(initial.status ?? 1)
 
-const watcher = spawn(process.execPath, ["src/gui/build.mjs", "--watch"], { cwd: root, stdio: "inherit" })
+const watcher = spawn(process.execPath, ["scripts/build-gui.mjs", "--watch"], { cwd: root, stdio: "inherit" })
 const app = spawn(desktop, ["--plugin-dir", gui, "--plugin-hot"], { cwd: root, stdio: "inherit" })
 
 const stop = () => {

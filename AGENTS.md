@@ -57,7 +57,7 @@ instead:
 npm run dev:desktop
 ```
 
-`scripts/dev-desktop.mjs` copies `src/gui/` into `dist/gui/`, keeps watching it, and
+`scripts/dev-desktop.mjs` copies the `gui/` folders under `src/` into `dist/gui/`, keeps watching it, and
 starts Desktop with `--plugin-dir dist/gui --plugin-hot`. Plugins loaded with
 `--plugin-dir` skip the trust prompt, and `--plugin-hot` reloads them in place on save.
 Quit Desktop before running it, because the flags apply only to a new launch. Set
@@ -76,12 +76,18 @@ Quit Desktop before running it, because the flags apply only to a new launch. Se
 
 - Read the surrounding code and follow its existing structure, naming, and style.
 - Keep GUI styles scoped to plugin-contributed UI.
-- Rune GUI source lives in `src/gui/src/`. `src/gui/build.mjs` copies it to `dist/gui/`
-  so Desktop loads `src/init.tsx` and local modules directly. Use Rune TSX for views,
+- Each feature lives in `src/<feature>/`, split into `gui/` and `server/` with an `index`
+  entry on each side. Code used by more than one feature goes in `src/shared/gui/` or
+  `src/shared/server/`; `src/plugin/` only wires features together. Features never import
+  each other; pass what one needs from another through `src/plugin/server/index.ts`.
+  Tests mirror this under `tests/<feature>/gui|server/`, and `tests/plugin/layout.test.mjs`
+  enforces the rules.
+- `scripts/build-gui.mjs` copies the `gui/` folders to `dist/gui/src/` so Desktop loads
+  `src/plugin/gui/init.tsx` and local modules directly. Use Rune TSX for views,
   plain `.ts` for logic, and the host's `I18n.Number` / `I18n.Date` helpers for formatting.
 - Runtime imports must stay within the GUI package (besides host-provided modules like
   `@opencode/ui`); type-only server imports are fine. Do not import SolidJS or browser APIs.
-  Put logic shared with tests in `src/gui/src/shared/`. Server modules live in `src/server/`.
+  Put GUI logic you want to unit test in a plain `.ts` file next to the view.
 - Titlebar items call `show()` again after any plugin signal fires. Use `view.Memo(key,
   version, fn)` for reactive dialogs/slots and include every reactive dependency in the
   version string.
@@ -93,7 +99,7 @@ Quit Desktop before running it, because the flags apply only to a new launch. Se
 - Opening a plugin dialog replaces any other one without calling its `onDismiss`. Register
   cleanup with `hub.onReplaced(id, cleanup)` and record the active dialog with `hub.set(id)`.
 - Rune RPC calls have no abort signal. Long server work takes a `System.RandomId()` job ID
-  and offers a separate `cancel` method (see `src/server/generation/jobs.ts`).
+  and offers a separate `cancel` method (see `src/shared/server/rpc-jobs.ts`).
 - Live checks must never confirm destructive actions such as deleting sessions; open the
   confirmation and cancel it.
 - Rebuild before previewing: `npm run compile`.
