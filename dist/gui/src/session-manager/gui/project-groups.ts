@@ -25,12 +25,19 @@ function normalizePath(path: string): string {
   return /^[a-z]:\//i.test(normalized) ? normalized.toLocaleLowerCase() : normalized
 }
 
-function contains(directory: string, root: string): boolean {
-  const path = normalizePath(directory)
-  const base = normalizePath(root)
-  return path === base || path.startsWith(`${base}/`)
+interface Candidate {
+  project: ProjectInfo
+  roots: string[]
 }
 
+function contains(path: string, base: string): boolean {
+  return path.startsWith(base) && (path.length === base.length || path.charCodeAt(base.length) === 47)
+}
+
+/**
+ * The Rune VM caps live strings, so normalize each project root and session directory once per
+ * call instead of once per session and project pair: Windows paths allocate on every normalization.
+ */
 export function groupSessionsByProject<T extends ProjectSession>(
   sessions: readonly T[],
   projects: Readonly<Record<string, readonly ProjectInfo[]>>,
@@ -39,20 +46,47 @@ export function groupSessionsByProject<T extends ProjectSession>(
 ): ProjectGroup<T>[] {
   const groups = new Map<string, ProjectGroup<T>>()
   const search = query.trim().toLocaleLowerCase()
+  const candidatesByServer = new Map<string, Candidate[]>()
+  const normalized = new Map<string, string>()
+
+  function normalizeOnce(path: string): string {
+    let value = normalized.get(path)
+    if (value === undefined) {
+      value = normalizePath(path)
+      normalized.set(path, value)
+    }
+    return value
+  }
+
+  function candidates(server: string): Candidate[] {
+    let list = candidatesByServer.get(server)
+    if (!list) {
+      list = (projects[server] ?? [])
+        .filter((project) => project.id !== "global")
+        .map((project) => ({ project, roots: [project.canonical, ...project.sandboxes].map(normalizeOnce) }))
+      candidatesByServer.set(server, list)
+    }
+    return list
+  }
 
   for (const session of sessions) {
-    const candidates = (projects[session.serverID] ?? []).filter((project) => project.id !== "global")
+    const list = candidates(session.serverID)
 
     // Prefer the most specific matching root directory, including registered sandboxes/worktrees.
-    const project = session.directory
-      ? candidates
-          .filter((item) => [item.canonical, ...item.sandboxes].some((root) => contains(session.directory!, root)))
-          .sort((a, b) => b.canonical.length - a.canonical.length)[0]
-      : candidates.find((item) => item.id === session.projectID)
+    let project: ProjectInfo | undefined
+    if (session.directory) {
+      const path = normalizeOnce(session.directory)
+      for (const candidate of list) {
+        if (project && candidate.project.canonical.length <= project.canonical.length) continue
+        if (candidate.roots.some((root) => contains(path, root))) project = candidate.project
+      }
+    } else {
+      project = list.find((item) => item.project.id === session.projectID)?.project
+    }
 
     const directory = project?.canonical || session.directory || ""
     const title = project?.name || directory.replace(/\\/g, "/").split("/").filter(Boolean).at(-1) || unknownTitle
-    const key = JSON.stringify([session.serverID, directory ? normalizePath(directory) : null])
+    const key = JSON.stringify([session.serverID, directory ? normalizeOnce(directory) : null])
 
     if (
       search &&

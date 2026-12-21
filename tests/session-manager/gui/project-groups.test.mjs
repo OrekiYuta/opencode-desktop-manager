@@ -71,3 +71,26 @@ test("search matches project name, directory, session title or ID", () => {
 test("unrelated path prefixes do not count as project subdirectories", () => {
   assert.equal(group([row("a", "C:/work/app-extra")])[0].directory, "C:/work/app-extra")
 })
+
+test("each Windows path is normalized once, not once per session and project pair", () => {
+  const many = {
+    sidecar: Array.from({ length: 40 }, (_, index) => ({
+      id: `p${index}`, canonical: `C:\\work\\p${index}`, sandboxes: [`D:\\trees\\p${index}`],
+    })),
+  }
+  const sessions = Array.from({ length: 800 }, (_, index) => row(`s${index}`, `C:\\work\\p${index % 40}\\src`))
+  const lower = String.prototype.toLocaleLowerCase
+  let calls = 0
+  String.prototype.toLocaleLowerCase = function () {
+    calls++
+    return lower.call(this)
+  }
+  try {
+    const groups = groupSessionsByProject(sessions, many, "Unknown project")
+    assert.equal(groups.length, 40)
+    assert.equal(groups[0].sessions.length, 800 / 40)
+  } finally {
+    String.prototype.toLocaleLowerCase = lower
+  }
+  assert.ok(calls <= 80 + 40 + 1, `normalized ${calls} times`)
+})
