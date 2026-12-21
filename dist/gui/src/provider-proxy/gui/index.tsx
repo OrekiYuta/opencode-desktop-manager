@@ -15,6 +15,7 @@ const EXAMPLE_PROXY_URL = "http://proxy.emea.ibm.com:8080"
 const GOOGLE_REGIONS_URL = "https://ai.google.dev/gemini-api/docs/available-regions"
 const HEALTH_INTERVAL_SECONDS = 15 * 60
 const HEALTH_FIRST_CHECK_SECONDS = 10
+const HEALTH_RETRY_SECONDS = [30, 60, 120, 300]
 const PROXY_URL = /^http:\/\/(?:\[[\da-f:.]+\]|[^\s\/:@?#]+)(?::\d{1,5})?\/?$/i
 
 type Operation = "save" | "connection" | "models" | "reset" | "load"
@@ -510,13 +511,28 @@ export function setupProviderProxy(ctx: WindowContext, hub: DialogHub): void {
       const response = await Server.RpcAsync(ID, "checkHealth", {}, { server: currentServer(Servers), timeout: 55 })
       const payload = unwrapResponse(response) as ProviderProxyHealth | undefined
       // Keep the last result on a failed RPC rather than reporting the proxy as down.
-      if (response.ok && payload) health = payload
+      if (response.ok && payload) {
+        health = payload
+        failures = 0
+      } else retryHealth()
     } catch {
-      // Same as above.
+      retryHealth()
     } finally {
       checking = false
       changed.Fire()
     }
+  }
+
+  // A failed RPC (for example while the server plugin is still loading) would otherwise
+  // leave the sidebar without a status until the next 15 minute check.
+  function retryHealth() {
+    if (retry) task.cancel(retry)
+    const seconds = HEALTH_RETRY_SECONDS[Math.min(failures, HEALTH_RETRY_SECONDS.length - 1)]
+    failures++
+    retry = task.delay(seconds, () => {
+      retry = undefined
+      task.spawn(checkHealth)
+    })
   }
 
   function healthSummary(): string | undefined {
@@ -548,11 +564,21 @@ export function setupProviderProxy(ctx: WindowContext, hub: DialogHub): void {
 
   let health: ProviderProxyHealth | undefined
   let checking = false
+  let failures = 0
+  let retry: TaskHandle | undefined
   const healthTimer = setInterval(() => task.spawn(checkHealth), HEALTH_INTERVAL_SECONDS * 1000)
   const firstCheck = task.delay(HEALTH_FIRST_CHECK_SECONDS, () => task.spawn(checkHealth))
   ctx.Disposing.Connect(() => {
     clearInterval(healthTimer)
     task.cancel(firstCheck)
+    if (retry) task.cancel(retry)
+  })
+  // Health belongs to the current server's saved settings.
+  Servers.Changed.Connect(() => {
+    health = undefined
+    failures = 0
+    changed.Fire()
+    task.spawn(checkHealth)
   })
 
   const show = addWideDialog(ctx, hub, {
