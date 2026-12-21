@@ -14,8 +14,6 @@ const MAX_MODELS = 10
 const EXAMPLE_PROXY_URL = "http://proxy.emea.ibm.com:8080"
 const GOOGLE_REGIONS_URL = "https://ai.google.dev/gemini-api/docs/available-regions"
 const HEALTH_INTERVAL_SECONDS = 15 * 60
-const HEALTH_FIRST_CHECK_SECONDS = 10
-const HEALTH_RETRY_SECONDS = [30, 60, 120, 300]
 const PROXY_URL = /^http:\/\/(?:\[[\da-f:.]+\]|[^\s\/:@?#]+)(?::\d{1,5})?\/?$/i
 
 type Operation = "save" | "connection" | "models" | "reset" | "load"
@@ -120,6 +118,7 @@ export function setupProviderProxy(ctx: WindowContext, hub: DialogHub): void {
       const next = await rpc<ProviderProxyState>(target, "getState")
       if (current()) apply(next)
     })
+    task.spawn(checkHealth)
   }
 
   function dismiss() {
@@ -513,36 +512,38 @@ export function setupProviderProxy(ctx: WindowContext, hub: DialogHub): void {
       // Keep the last result on a failed RPC rather than reporting the proxy as down.
       if (response.ok && payload) {
         health = payload
-        failures = 0
-      } else retryHealth()
+        failed = false
+      } else failed = true
     } catch {
-      retryHealth()
+      failed = true
     } finally {
       checking = false
+      scheduleHealth()
       changed.Fire()
     }
   }
 
-  // A failed RPC (for example while the server plugin is still loading) would otherwise
-  // leave the sidebar without a status until the next 15 minute check.
-  function retryHealth() {
-    if (retry) task.cancel(retry)
-    const seconds = HEALTH_RETRY_SECONDS[Math.min(failures, HEALTH_RETRY_SECONDS.length - 1)]
-    failures++
-    retry = task.delay(seconds, () => {
-      retry = undefined
+  // One check every interval, counted from the last one, so an extra check on open does not
+  // add another soon after.
+  function scheduleHealth() {
+    if (nextCheck) task.cancel(nextCheck)
+    nextAt = System.Now() + HEALTH_INTERVAL_SECONDS * 1000
+    nextCheck = task.delay(HEALTH_INTERVAL_SECONDS, () => {
+      nextCheck = undefined
       task.spawn(checkHealth)
     })
   }
 
   function healthSummary(): string | undefined {
     changed.Version()
-    if (!health) return checking ? t("health.checking") : undefined
+    if (checking && !health) return t("health.checking")
+    // Without a result yet, say when the next check runs so the action does not look broken.
+    if (!health) return nextAt ? t(failed ? "health.failedNext" : "health.waiting", { time: I18n.Date(nextAt, "time") }) : undefined
     switch (health.status) {
+      case "idle": return t("health.idle")
       case "ok": return health.latencyMs === null ? t("health.ok") : t("health.okLatency", { ms: I18n.Number(health.latencyMs) })
       case "partial": return t("health.partial")
       case "unreachable": return t("health.unreachable")
-      default: return undefined
     }
   }
 
@@ -554,7 +555,8 @@ export function setupProviderProxy(ctx: WindowContext, hub: DialogHub): void {
 
   function healthDetail(): string | undefined {
     changed.Version()
-    if (!health || health.status === "idle") return undefined
+    if (!health) return nextAt ? t("health.detailNext", { title: t("title"), time: I18n.Date(nextAt, "time") }) : undefined
+    if (health.status === "idle") return undefined
     const failed = health.providers.filter((provider) => !provider.ok && provider.reason !== "endpoint")
     const parts = failed.length
       ? failed.map((provider) => t("health.failedProvider", { name: provider.name, reason: failureReason(provider.reason) }))
@@ -564,19 +566,17 @@ export function setupProviderProxy(ctx: WindowContext, hub: DialogHub): void {
 
   let health: ProviderProxyHealth | undefined
   let checking = false
-  let failures = 0
-  let retry: TaskHandle | undefined
-  const healthTimer = setInterval(() => task.spawn(checkHealth), HEALTH_INTERVAL_SECONDS * 1000)
-  const firstCheck = task.delay(HEALTH_FIRST_CHECK_SECONDS, () => task.spawn(checkHealth))
+  let failed = false
+  let nextAt = 0
+  let nextCheck: TaskHandle | undefined
+  task.spawn(checkHealth)
   ctx.Disposing.Connect(() => {
-    clearInterval(healthTimer)
-    task.cancel(firstCheck)
-    if (retry) task.cancel(retry)
+    if (nextCheck) task.cancel(nextCheck)
   })
   // Health belongs to the current server's saved settings.
   Servers.Changed.Connect(() => {
     health = undefined
-    failures = 0
+    failed = false
     changed.Fire()
     task.spawn(checkHealth)
   })
