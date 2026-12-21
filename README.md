@@ -243,7 +243,14 @@ npm run compile
 
 # Copy Rune GUI changes on save
 npm run dev
+
+# Copy GUI changes on save and launch OpenCode Desktop with hot reload and no trust prompt
+npm run dev:desktop
 ```
+
+`npm run dev:desktop` starts Desktop with `--plugin-dir dist/gui --plugin-hot`. Quit
+Desktop first. Set `OPENCODE_DESKTOP` if the app is not at
+`/Applications/OpenCode.app/Contents/MacOS/OpenCode`.
 
 ### Project layout
 

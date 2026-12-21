@@ -45,8 +45,32 @@ Use a relative or placeholder path in documentation and commits. Never commit a
 machine-specific absolute path, and never add credentials to the config or to
 `.git/config` remote URLs.
 
-After switching the plugin source, let OpenCode reload it. If the plugin files changed,
-accept the desktop trust prompt again before testing the GUI.
+After switching the plugin source, let OpenCode reload it.
+
+#### Preview GUI changes without the trust prompt
+
+Desktop ties plugin approval to a hash of the plugin files, so every rebuild of an
+installed plugin asks for approval again. For GUI work, launch Desktop in dev mode
+instead:
+
+```sh
+npm run dev:desktop
+```
+
+`scripts/dev-desktop.mjs` copies `src/gui/` into `dist/gui/`, keeps watching it, and
+starts Desktop with `--plugin-dir dist/gui --plugin-hot`. Plugins loaded with
+`--plugin-dir` skip the trust prompt, and `--plugin-hot` reloads them in place on save.
+Quit Desktop before running it, because the flags apply only to a new launch. Set
+`OPENCODE_DESKTOP` to the executable path if Desktop is not at
+`/Applications/OpenCode.app/Contents/MacOS/OpenCode`.
+
+- `--plugin-dir` loads only the GUI part. The server part (`dist/index.js`) still comes
+  from the `plugins` entry above, so run `npm run compile` and let OpenCode reload after
+  server changes.
+- Run `OpenCode --plugin-index` to check which copy of `opencode-desktop-manager` is
+  running.
+- When not using `dev:desktop`, accept the trust prompt again after the plugin files
+  change.
 
 ### 2. Implement and verify
 
