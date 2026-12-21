@@ -42,17 +42,12 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
   const style = createStyle(ctx, changed)
   const editor = ctx.CreateEditor("")
 
-  // The manager lists one page at a time: grouping every session at once can exhaust the plugin VM on Windows.
   let sessions: SessionSummary[] = []
   let sessionsServer: string | undefined
-  let nextCursor: string | undefined
-  let seenCursors = new Set<string>()
   let projects: Record<string, ProjectInfo[]> = {}
   let details: Record<string, SessionSummary> = {}
   let loading = false
-  let loadingMore = false
   let failed = false
-  let moreFailed = false
   let clearBusy = false
   let query = ""
   let generation = 0
@@ -166,13 +161,14 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     return readPage(response.json, seen)
   }
 
-  /** Walks every page; used by bulk cleanup and the sidebar count, which need all root sessions. */
-  async function listAllSessions(server: string): Promise<SessionSummary[]> {
+  /** Walks every page, keeping only the fields the manager shows. */
+  async function listAllSessions(server: string, onlyGeneration?: number): Promise<SessionSummary[]> {
     let collected: SessionSummary[] = []
     const seen = new Set<string>()
     let cursor: string | undefined
     for (;;) {
       const page = await fetchPage(server, cursor, seen)
+      if (onlyGeneration !== undefined && onlyGeneration !== generation) return collected
       collected = appendSessions(collected, page.sessions)
       if (!page.next) break
       seen.add(page.next)
@@ -225,19 +221,14 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     const server = currentServer(Servers)
     if (sessionsServer !== server) sessions = []
     sessionsServer = server
-    nextCursor = undefined
-    seenCursors = new Set()
     loading = true
-    loadingMore = false
     failed = false
-    moreFailed = false
     details = {}
     changed.Fire()
     try {
-      const page = await fetchPage(server, undefined, seenCursors)
+      const all = await listAllSessions(server, token)
       if (token !== generation) return
-      sessions = page.sessions
-      setNext(page.next)
+      sessions = all
       await loadProjects(token, server)
       await loadFavoriteDetails(token, server)
     } catch {
@@ -245,34 +236,6 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     } finally {
       if (token === generation) {
         loading = false
-        changed.Fire()
-      }
-    }
-  }
-
-  function setNext(next: string | undefined): void {
-    nextCursor = next
-    if (next) seenCursors.add(next)
-  }
-
-  async function loadMore(): Promise<void> {
-    const cursor = nextCursor
-    const server = sessionsServer
-    if (!cursor || !server || loading || loadingMore) return
-    const token = generation
-    loadingMore = true
-    moreFailed = false
-    changed.Fire()
-    try {
-      const page = await fetchPage(server, cursor, seenCursors)
-      if (token !== generation) return
-      sessions = appendSessions(sessions, page.sessions)
-      setNext(page.next)
-    } catch {
-      if (token === generation) moreFailed = true
-    } finally {
-      if (token === generation) {
-        loadingMore = false
         changed.Fire()
       }
     }
@@ -768,40 +731,14 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
     } else if (groups.length === 0) {
       children.push(
         <text key="empty:recent" size={12} color="text-weak" py={6} wrap>
-          {I18n.T(nextCursor ? "manager.emptyRecentLoaded" : "manager.emptyRecent")}
+          {I18n.T("manager.emptyRecent")}
         </text>,
       )
     }
     for (const group of groups) children.push(groupNode(view, kind, group, narrow))
-    if (kind === "recent" && !failed && !(loading && sessions.length === 0)) children.push(moreRow(view))
     return (
       <col key={`section:${kind}`} role="region" label={title} w="full" gap={8}>
         {children}
-      </col>
-    )
-  }
-
-  function moreRow(view: View): UiNode | null {
-    if (!nextCursor && !moreFailed) return null
-    const searching = !!query.trim()
-    return (
-      <col key="more:recent" w="full" gap={6} align="center" py={4}>
-        <text key="more-note" size={11} color={moreFailed ? "status-danger" : "text-weak"} wrap>
-          {moreFailed
-            ? I18n.T("manager.loadMoreError")
-            : I18n.T(searching ? "manager.searchLoadedOnly" : "manager.loadedCount", { count: sessions.length })}
-        </text>
-        <button
-          key="load-more"
-          text={I18n.T("manager.loadMore")}
-          variant="neutral"
-          size="small"
-          loading={loadingMore}
-          disabled={loading || loadingMore || !nextCursor}
-          onPress={view.Handler(() => {
-            void loadMore()
-          })}
-        />
       </col>
     )
   }

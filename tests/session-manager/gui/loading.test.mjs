@@ -126,41 +126,22 @@ const expandRecent = (app) => {
   expand.props.onPress()
 }
 
-test("the manager loads one page and appends the next on Load more", async () => {
+test("the manager loads every page and lists all sessions", async () => {
   const app = fixture(250)
   await app.open()
-  assert.deepEqual(app.pages, [0])
-  expandRecent(app)
-  assert.equal(app.cards(), 100)
-  assert.match(app.find("more-note").children.join(""), /manager\.loadedCount\{"count":100\}/)
-
-  app.find("load-more").props.onPress()
-  await app.settle()
-  assert.deepEqual(app.pages, [0, 100])
-  expandRecent(app)
-  assert.equal(app.cards(), 200)
-
-  app.find("load-more").props.onPress()
-  await app.settle()
   assert.deepEqual(app.pages, [0, 100, 200])
   expandRecent(app)
   assert.equal(app.cards(), 250)
   assert.equal(app.find("load-more"), undefined)
 })
 
-test("a single page shows no Load more button", async () => {
-  const app = fixture(40)
-  await app.open()
-  assert.deepEqual(app.pages, [0])
-  assert.equal(app.find("load-more"), undefined)
-})
-
-test("favorites outside the first page still show their details", async () => {
+test("favorites on a later page come from the loaded list", async () => {
   const app = fixture(250, [{ id: "s220", title: "Saved" }])
   await app.open()
-  assert.deepEqual(app.pages, [0])
   const card = app.find("favorites:local:s220")
   assert.ok(card)
   assert.match(JSON.stringify(card), /Session 220/)
   assert.doesNotMatch(JSON.stringify(card), /manager\.notLoaded/)
+  expandRecent(app)
+  assert.equal(app.cards(), 249)
 })
