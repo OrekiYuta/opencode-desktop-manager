@@ -60,19 +60,20 @@ function fixture(responses) {
         return responses.shift() ?? { ok: false, status: 400, json: undefined }
       },
     },
-    System: { RandomId: () => "load" },
+    System: { RandomId: () => "load", Now: () => 0 },
     Layout: { Narrow: () => false, Focus() {} },
     Dialog: { AnyOpen: () => false, IsOpen: () => false },
-    Composer: {},
+    Composer: { Active: () => false },
   }
   const slots = new Map()
+  const commands = new Map()
   const ctx = {
     services,
     GetService: (name) => services[name],
     CreateSignal: signal,
     CreateEditor: () => ({ Changed: signal(), Text: () => "", SetText() {} }),
     Disposing: signal(),
-    AddCommand() {},
+    AddCommand: (command) => commands.set(command.id, command),
     AddSlot: (slot) => slots.set(slot.id, slot),
   }
   module.exports.setupProviderProxy(ctx, { active: () => null, set() {}, onReplaced() {} })
@@ -86,38 +87,39 @@ function fixture(responses) {
     handle.fn()
     await new Promise(setImmediate)
   }
-  return { calls, delays, pending, fire, action, switchServer: async () => { servers.Fire(); await new Promise(setImmediate) } }
+  const open = async () => { commands.get("open-provider-proxy").run(); await new Promise(setImmediate) }
+  return { open, calls, delays, pending, fire, action, switchServer: async () => { servers.Fire(); await new Promise(setImmediate) } }
 }
 
-test("a failed health check retries soon instead of waiting for the next interval", async () => {
+test("checks once on load, then every 15 minutes, and shows when the next check runs", async () => {
   const proxy = fixture([{ ok: false, status: 400 }, { ok: true, status: 200, json: { output: healthy } }])
-  const [first] = proxy.pending()
-  assert.equal(first.seconds, 10)
-  await proxy.fire(first)
+  await new Promise(setImmediate)
   assert.equal(proxy.calls.length, 1)
-  assert.doesNotMatch(proxy.action(), /health\.okLatency/)
+  const [next] = proxy.pending()
+  assert.equal(next.seconds, 15 * 60)
+  assert.match(proxy.action(), /health\.failedNext/)
+  assert.equal(proxy.pending().length, 1)
 
-  const [retry] = proxy.pending()
-  assert.equal(retry.seconds, 30)
-  await proxy.fire(retry)
+  await proxy.fire(next)
   assert.equal(proxy.calls.length, 2)
   assert.match(proxy.action(), /health\.okLatency/)
-  assert.equal(proxy.pending().length, 0)
+  assert.deepEqual(proxy.pending().map((handle) => handle.seconds), [15 * 60])
 })
 
-test("repeated failures back off, and a server switch rechecks immediately", async () => {
-  const proxy = fixture([])
-  await proxy.fire(proxy.pending()[0])
-  const waits = []
-  for (let i = 0; i < 5; i++) {
-    const [retry] = proxy.pending()
-    waits.push(retry.seconds)
-    await proxy.fire(retry)
-  }
-  assert.deepEqual(waits, [30, 60, 120, 300, 300])
+test("opening the dialog checks now and restarts the 15 minute wait", async () => {
+  const proxy = fixture([{ ok: true, status: 200, json: { output: healthy } }])
+  await new Promise(setImmediate)
+  const before = proxy.calls.filter((method) => method === "checkHealth").length
+  await proxy.open()
+  assert.equal(proxy.calls.filter((method) => method === "checkHealth").length, before + 1)
+  assert.equal(proxy.pending().length, 1)
+})
 
+test("a server switch rechecks immediately", async () => {
+  const proxy = fixture([])
+  await new Promise(setImmediate)
   const before = proxy.calls.length
   await proxy.switchServer()
   assert.equal(proxy.calls.length, before + 1)
-  assert.equal(proxy.pending().filter((handle) => handle.seconds === 30).length, 1)
+  assert.equal(proxy.pending().length, 1)
 })
