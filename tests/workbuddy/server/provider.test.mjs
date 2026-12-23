@@ -1,15 +1,24 @@
-import test from "node:test"
+import test, { beforeEach } from "node:test"
 import assert from "node:assert/strict"
-import { setupWorkBuddyProviders } from "../../../src/workbuddy/server/provider.ts"
+import { resetWorkBuddyInventoryCache, setupWorkBuddyProviders } from "../../../src/workbuddy/server/provider.ts"
 import { assignWorkBuddyProviderIds, readWorkBuddyProviderIds } from "../../../src/workbuddy/server/identity.ts"
 
 const origin = "https://workbuddy.invalid"
+beforeEach(() => resetWorkBuddyInventoryCache())
 const connection = (id) => ({ type: "credential", id, label: id, method: "key" })
 const tick = () => new Promise((resolve) => setImmediate(resolve))
 async function until(predicate) {
   for (let i = 0; i < 100; i++) {
     if (predicate()) return
     await tick()
+  }
+  throw new Error("condition not reached")
+}
+async function waitFor(predicate, timeoutMs = 5_000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (predicate()) return
+    await new Promise((resolve) => setTimeout(resolve, 20))
   }
   throw new Error("condition not reached")
 }
@@ -388,6 +397,117 @@ test("request fails closed if persistent mapping is changed or corrupt", async (
     await assert.rejects(h.hook("workbuddy-1", "http.request").callback(event), /Invalid/)
   } finally {
     await dispose?.()
+    globalThis.fetch = originalFetch
+  }
+})
+
+test("a failed inventory refresh preserves the last published models", async () => {
+  const originalFetch = globalThis.fetch
+  let fail = false
+  globalThis.fetch = async () => fail
+    ? new Response("unavailable", { status: 401 })
+    : Response.json({ code: 0, data: {
+      models: [{ id: "hy4flash", name: "Hy4 flash" }],
+      agents: [{ name: "craft", models: ["hy4flash"] }],
+    } })
+  const h = harness(inventory(connection("a")))
+  let dispose
+  try {
+    dispose = await setupWorkBuddyProviders(h.ctx, { serverUrl: origin, domain: "test.invalid" })
+    assert.deepEqual(h.records.get("workbuddy-1").models.map((model) => model.id), ["hy4flash"])
+    fail = true
+    h.emit("integration.updated")
+    await until(() => h.reloadCount >= 2)
+    assert.deepEqual(h.records.get("workbuddy-1").models.map((model) => model.id), ["hy4flash"])
+  } finally {
+    await dispose?.()
+    globalThis.fetch = originalFetch
+  }
+})
+
+test("a transient inventory failure is retried before falling back to Auto", async () => {
+  const originalFetch = globalThis.fetch
+  let attempts = 0
+  globalThis.fetch = async () => {
+    attempts++
+    if (attempts === 1) throw new TypeError("fetch failed")
+    return Response.json({ code: 0, data: {
+      models: [{ id: "hy4flash", name: "Hy4 flash" }],
+      agents: [{ name: "craft", models: ["hy4flash"] }],
+    } })
+  }
+  const h = harness(inventory(connection("a")))
+  let dispose
+  try {
+    dispose = await setupWorkBuddyProviders(h.ctx, { serverUrl: origin, domain: "test.invalid" })
+    assert.equal(attempts, 2)
+    assert.deepEqual(h.records.get("workbuddy-1").models.map((model) => model.id), ["hy4flash"])
+  } finally {
+    await dispose?.()
+    globalThis.fetch = originalFetch
+  }
+})
+
+test("a failed initial inventory schedules a delayed retry", async () => {
+  const originalFetch = globalThis.fetch
+  let fail = true
+  globalThis.fetch = async () => fail
+    ? new Response("unavailable", { status: 401 })
+    : Response.json({ code: 0, data: {
+      models: [{ id: "hy4flash", name: "Hy4 flash" }],
+      agents: [{ name: "craft", models: ["hy4flash"] }],
+    } })
+  const h = harness(inventory(connection("a")))
+  let dispose
+  try {
+    dispose = await setupWorkBuddyProviders(h.ctx, { serverUrl: origin, domain: "test.invalid" })
+    assert.deepEqual(h.records.get("workbuddy-1").models.map((model) => model.id), ["auto"])
+    fail = false
+    await waitFor(() => h.reloadCount >= 2, 3_000)
+    assert.deepEqual(h.records.get("workbuddy-1").models.map((model) => model.id), ["hy4flash"])
+  } finally {
+    await dispose?.()
+    globalThis.fetch = originalFetch
+  }
+})
+
+test("concurrent workspace instances share one inventory request and cache", async () => {
+  const originalFetch = globalThis.fetch
+  let requests = 0
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  globalThis.fetch = async () => {
+    requests++
+    await gate
+    return Response.json({ code: 0, data: {
+      models: [{ id: "hy4flash", name: "Hy4 flash" }],
+      agents: [{ name: "craft", models: ["hy4flash"] }],
+    } })
+  }
+  const first = harness(inventory(connection("a")))
+  const second = harness(inventory(connection("a")))
+  let disposeFirst, disposeSecond, disposeThird
+  try {
+    const pending = Promise.all([
+      setupWorkBuddyProviders(first.ctx, { serverUrl: origin, domain: "test.invalid" }),
+      setupWorkBuddyProviders(second.ctx, { serverUrl: origin, domain: "test.invalid" }),
+    ])
+    await until(() => requests === 1)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    release()
+    ;[disposeFirst, disposeSecond] = await pending
+    assert.equal(requests, 1)
+    assert.deepEqual(first.records.get("workbuddy-1").models.map((model) => model.id), ["hy4flash"])
+    assert.deepEqual(second.records.get("workbuddy-1").models.map((model) => model.id), ["hy4flash"])
+
+    const third = harness(inventory(connection("a")))
+    disposeThird = await setupWorkBuddyProviders(third.ctx, { serverUrl: origin, domain: "test.invalid" })
+    assert.equal(requests, 1)
+    assert.deepEqual(third.records.get("workbuddy-1").models.map((model) => model.id), ["hy4flash"])
+  } finally {
+    await disposeThird?.()
+    await disposeFirst?.()
+    await disposeSecond?.()
     globalThis.fetch = originalFetch
   }
 })

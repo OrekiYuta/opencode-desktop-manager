@@ -3481,6 +3481,7 @@ async function setupWorkBuddyAuth(ctx, environment = {
 }
 
 // src/workbuddy/server/provider.ts
+import { createHash as createHash6 } from "node:crypto";
 import { Model as Model2, Provider } from "@opencode/plugin";
 
 // src/workbuddy/server/identity.ts
@@ -3746,7 +3747,26 @@ function toV2Models(models, providerId) {
   }
   return converted;
 }
-async function fetchRemoteModels(accessToken, environment, signal) {
+var REMOTE_INVENTORY_TIMEOUT_MS = 15e3;
+var REMOTE_INVENTORY_RETRY_DELAYS_MS = [300, 1e3];
+var INVENTORY_CACHE_TTL_MS = 3e4;
+var REFRESH_RETRY_DELAYS_MS = [1e3, 5e3, 15e3, 3e4, 6e4];
+var inventoryCache = /* @__PURE__ */ new Map();
+var inventoryFetches = /* @__PURE__ */ new Map();
+function delay2(ms, signal) {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    let timer;
+    const finish = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", finish);
+      resolve();
+    };
+    timer = setTimeout(finish, ms);
+    signal?.addEventListener("abort", finish, { once: true });
+  });
+}
+async function requestRemoteModels(accessToken, environment, signal) {
   const headers = {
     Accept: "application/json, text/plain, */*",
     "Content-Type": "application/json",
@@ -3764,18 +3784,121 @@ async function fetchRemoteModels(accessToken, environment, signal) {
   };
   try {
     const resp = await fetch(`${environment.serverUrl}/v3/config`, { headers, signal });
-    if (!resp.ok) return [];
-    const body = await resp.json();
-    if (body.code !== 0 || !body.data) return [];
+    if (!resp.ok) {
+      void resp.body?.cancel().catch(() => {
+      });
+      return {
+        ok: false,
+        models: [],
+        retryable: !signal.aborted && (resp.status === 429 || resp.status >= 500)
+      };
+    }
+    let body;
+    try {
+      body = await resp.json();
+    } catch {
+      return { ok: false, models: [], retryable: !signal.aborted };
+    }
+    if (body?.code !== 0 || !body.data) return { ok: false, models: [], retryable: !signal.aborted };
     const allModels = body.data.models || [];
     const modelMap = new Map(allModels.map((m) => [m.id, m]));
     const craftAgent = (body.data.agents || []).find((a) => a.name === CONFIG.agentIntent);
     const craftIds = craftAgent?.models || [];
-    if (craftIds.length === 0) return [DEFAULT_MODEL];
-    return craftIds.map((id) => modelMap.get(id)).filter((m) => !!m && m.supportsToolCall !== false);
+    if (craftIds.length === 0) return { ok: true, models: [], retryable: false };
+    return {
+      ok: true,
+      retryable: false,
+      models: craftIds.map((id) => modelMap.get(id)).filter((m) => !!m && m.supportsToolCall !== false)
+    };
   } catch {
-    return [];
+    return { ok: false, models: [], retryable: !signal.aborted };
   }
+}
+async function fetchRemoteModels(accessToken, environment, signal) {
+  for (let attempt = 0; ; attempt++) {
+    const result = await requestRemoteModels(accessToken, environment, signal);
+    if (result.ok) return { ok: true, models: result.models };
+    if (!result.retryable || attempt >= REMOTE_INVENTORY_RETRY_DELAYS_MS.length) return { ok: false, models: [] };
+    await delay2(REMOTE_INVENTORY_RETRY_DELAYS_MS[attempt], signal);
+    if (signal.aborted) return { ok: false, models: [] };
+  }
+}
+function inventoryCacheKey(accessToken, environment) {
+  const tokenDigest = createHash6("sha256").update(accessToken).digest("hex");
+  return `${environment.serverUrl}\0${environment.domain}\0${tokenDigest}`;
+}
+function cacheInventory(key, models) {
+  const now = Date.now();
+  for (const [cachedKey, cached] of inventoryCache) {
+    if (cached.expiresAt <= now) inventoryCache.delete(cachedKey);
+  }
+  inventoryCache.delete(key);
+  inventoryCache.set(key, { models, expiresAt: now + INVENTORY_CACHE_TTL_MS });
+  while (inventoryCache.size > 64) {
+    const oldestKey = inventoryCache.keys().next().value;
+    if (oldestKey === void 0) break;
+    inventoryCache.delete(oldestKey);
+  }
+}
+function removeSharedInventoryFetch(entry) {
+  if (inventoryFetches.get(entry.key) === entry) inventoryFetches.delete(entry.key);
+}
+function startSharedInventoryFetch(key, accessToken, environment) {
+  const controller = new AbortController();
+  const deadline = AbortSignal.timeout(REMOTE_INVENTORY_TIMEOUT_MS);
+  const entry = {
+    key,
+    controller,
+    waiters: 0,
+    settled: false,
+    promise: Promise.resolve({ ok: false, models: [] })
+  };
+  entry.promise = fetchRemoteModels(accessToken, environment, AbortSignal.any([controller.signal, deadline])).catch(() => ({ ok: false, models: [] })).then((result) => {
+    entry.settled = true;
+    removeSharedInventoryFetch(entry);
+    if (result.ok && !controller.signal.aborted) cacheInventory(key, result.models);
+    return result;
+  });
+  inventoryFetches.set(key, entry);
+  return entry;
+}
+function detachSharedInventoryFetchWaiter(entry) {
+  entry.waiters = Math.max(0, entry.waiters - 1);
+  if (entry.waiters === 0 && !entry.settled) {
+    removeSharedInventoryFetch(entry);
+    entry.controller.abort();
+  }
+}
+function waitForSharedInventoryFetch(entry, signal) {
+  if (signal?.aborted) return Promise.resolve(null);
+  entry.waiters++;
+  return new Promise((resolve) => {
+    let finished = false;
+    const finish = (result) => {
+      if (finished) return;
+      finished = true;
+      signal?.removeEventListener("abort", onAbort);
+      resolve(result);
+    };
+    const onAbort = () => {
+      detachSharedInventoryFetchWaiter(entry);
+      finish(null);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    entry.promise.then((result) => finish(result));
+  });
+}
+async function loadRemoteModels(accessToken, environment, signal) {
+  if (signal?.aborted) return null;
+  const key = inventoryCacheKey(accessToken, environment);
+  const cached = inventoryCache.get(key);
+  if (cached) {
+    if (cached.expiresAt > Date.now()) return { ok: true, models: cached.models };
+    inventoryCache.delete(key);
+  }
+  let entry = inventoryFetches.get(key);
+  if (!entry) entry = startSharedInventoryFetch(key, accessToken, environment);
+  return await waitForSharedInventoryFetch(entry, signal);
 }
 function formatProviderDisplayName(snap) {
   const rawLabel = typeof snap.connection?.label === "string" ? snap.connection.label.trim() : "";
@@ -3817,6 +3940,8 @@ async function setupWorkBuddyProviders(ctx, environment = {
   let attemptedRevision = 0;
   let stopped = false;
   let refreshTask;
+  let retryTimer;
+  let retryAttempt = 0;
   async function getConnections() {
     const result = await ctx.integration.list();
     if (!Array.isArray(result?.data)) throw new Error("Unable to enumerate WorkBuddy integrations");
@@ -3898,22 +4023,28 @@ async function setupWorkBuddyProviders(ctx, environment = {
       attemptedRevision = current;
       const connections = await getConnections();
       const ids = await assignWorkBuddyProviderIds(ctx.storage, connections);
-      const accounts = await Promise.all(connections.map(async ({ key, connection, integrationID }, index) => {
+      const previousById = new Map(snapshots);
+      const previousByKey = new Map([...snapshots.values()].map((snap) => [snap.key, snap]));
+      const accounts = (await Promise.all(connections.map(async ({ key, connection, integrationID }, index) => {
         const id = ids[index];
         let token = "";
         try {
           token = tokenOf(await ctx.integration.connection.resolve(connection));
         } catch {
         }
-        const remote = token ? await fetchRemoteModels(token, environment, AbortSignal.any([eventController.signal, AbortSignal.timeout(6e3)])) : [];
-        return { providerId: id, key, integrationID, connection, models: toV2Models(remote.length ? remote : [DEFAULT_MODEL], id) };
-      }));
+        if (stopped) return null;
+        const remote = token ? await loadRemoteModels(token, environment, eventController.signal) : null;
+        if (stopped) return null;
+        const degraded = remote === null || !remote.ok;
+        const models = remote?.ok ? toV2Models(remote.models.length ? remote.models : [DEFAULT_MODEL], id) : (previousByKey.get(key) ?? previousById.get(id))?.models ?? toV2Models([DEFAULT_MODEL], id);
+        return { providerId: id, key, integrationID, connection, models, degraded };
+      }))).filter((account) => account !== null);
       if (stopped) return;
       if (current !== revision) continue;
       for (const account of accounts) await ensureHooks(account.providerId);
       if (stopped) return;
       if (current !== revision) continue;
-      snapshots = new Map(accounts.map((account) => [account.providerId, account]));
+      snapshots = new Map(accounts.map(({ providerId, key, integrationID, connection, models }) => [providerId, { providerId, key, integrationID, connection, models }]));
       await ctx.provider.reload();
       publishedRevision = current;
       if (stopped) return;
@@ -3922,8 +4053,33 @@ async function setupWorkBuddyProviders(ctx, environment = {
         hooks.delete(id);
         await Promise.all(owned.map((r) => r.dispose()));
       }
-      if (current === revision) return;
+      if (current === revision) {
+        if (accounts.some((account) => account.degraded)) {
+          scheduleRetry();
+        } else {
+          retryAttempt = 0;
+          clearRetryTimer();
+        }
+        return;
+      }
     }
+  }
+  function clearRetryTimer() {
+    if (retryTimer !== void 0) {
+      clearTimeout(retryTimer);
+      retryTimer = void 0;
+    }
+  }
+  function scheduleRetry() {
+    if (stopped || retryTimer !== void 0) return;
+    const delay3 = REFRESH_RETRY_DELAYS_MS[Math.min(retryAttempt, REFRESH_RETRY_DELAYS_MS.length - 1)];
+    retryAttempt++;
+    retryTimer = setTimeout(() => {
+      retryTimer = void 0;
+      if (!stopped) void scheduleRefresh().catch(() => {
+      });
+    }, delay3);
+    retryTimer?.unref?.();
   }
   function startRefresh() {
     if (!refreshTask) {
@@ -3937,6 +4093,7 @@ async function setupWorkBuddyProviders(ctx, environment = {
     return refreshTask;
   }
   function scheduleRefresh() {
+    clearRetryTimer();
     revision++;
     return startRefresh();
   }
@@ -3975,6 +4132,7 @@ async function setupWorkBuddyProviders(ctx, environment = {
   return async () => {
     stopped = true;
     revision++;
+    clearRetryTimer();
     eventController.abort();
     await eventTask.catch(() => {
     });
