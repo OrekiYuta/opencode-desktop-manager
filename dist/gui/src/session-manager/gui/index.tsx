@@ -904,10 +904,16 @@ export function setupSessionManager(ctx: WindowContext, hub: DialogHub): void {
       void countSessions()
     })
   }
-  Server.OnEvent("session.", { server: "*" }).Connect((event) => {
+  // A plugin loaded from a remote server may not subscribe to other servers' events.
+  function onSessionEvent(event: ServerEvent): void {
     // Ignore the frequent updates of a running session; only additions and removals change the count.
     if (/created|deleted|removed|archiv/.test(event.type)) scheduleCount()
-  })
+  }
+  try {
+    Server.OnEvent("session.", { server: "*" }).Connect(onSessionEvent)
+  } catch {
+    Server.OnEvent("session.").Connect(onSessionEvent)
+  }
   Servers.Changed.Connect(scheduleCount)
   ctx.Disposing.Connect(() => { if (countTimer) task.cancel(countTimer) })
   task.defer(() => void countSessions())
