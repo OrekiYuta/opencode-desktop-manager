@@ -823,7 +823,7 @@ export class WorkBuddyService {
 
 export function formatCombinedBalance(accounts: Pick<WorkBuddyAccount, "totalCredits">[]): string {
   if (!accounts.some((account) => account.totalCredits !== null)) return ""
-  const credits = new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 })
+  const credits = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 })
   return accounts
     .map(({ totalCredits: value }) => (typeof value === "number" && Number.isFinite(value) ? credits.format(value) : "—"))
     .join(" / ")

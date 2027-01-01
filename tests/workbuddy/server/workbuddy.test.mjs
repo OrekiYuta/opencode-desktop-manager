@@ -50,8 +50,9 @@ test("WorkBuddyRpc definition allows unavailable values without weakening requir
 })
 
 test("combined balance marks missing balances as unavailable rather than zero", () => {
-  assert.equal(formatCombinedBalance([{ totalCredits: 2053.93 }, { totalCredits: null }]), "2,053.93 / —")
-  assert.equal(formatCombinedBalance([{ totalCredits: 0 }, { totalCredits: 0.43 }]), "0 / 0.43")
+  assert.equal(formatCombinedBalance([{ totalCredits: 2053.93 }, { totalCredits: null }]), "2,054 / —")
+  assert.equal(formatCombinedBalance([{ totalCredits: 0 }, { totalCredits: 0.43 }]), "0 / 0")
+  assert.equal(formatCombinedBalance([{ totalCredits: 1507.670002 }, { totalCredits: 1612.460001 }]), "1,508 / 1,612")
 
   const accounts = [{ totalCredits: 1280 }, { totalCredits: 2150 }, { totalCredits: 500 }]
   assert.equal(formatCombinedBalance(accounts), "1,280 / 2,150 / 500")
