@@ -68,7 +68,7 @@ export function setupWorkBuddy(ctx: WindowContext, hub: DialogHub): void {
   const rewardTab: Record<string, "valid" | "expired"> = {}
 
   function credits(value: number | null | undefined): string {
-    return typeof value === "number" && Number.isFinite(value) ? I18n.Number(value, { maxFraction: 6 }) : "—"
+    return typeof value === "number" && Number.isFinite(value) ? I18n.Number(value, { maxFraction: 0 }) : "—"
   }
 
   function expiry(value: string | number | null | undefined): string {

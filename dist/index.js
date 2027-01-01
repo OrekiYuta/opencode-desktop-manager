@@ -4944,7 +4944,7 @@ var WorkBuddyService = class _WorkBuddyService {
 };
 function formatCombinedBalance(accounts) {
   if (!accounts.some((account) => account.totalCredits !== null)) return "";
-  const credits = new Intl.NumberFormat(void 0, { maximumFractionDigits: 6 });
+  const credits = new Intl.NumberFormat(void 0, { maximumFractionDigits: 0 });
   return accounts.map(({ totalCredits: value }) => typeof value === "number" && Number.isFinite(value) ? credits.format(value) : "\u2014").join(" / ");
 }
 
