@@ -43,7 +43,13 @@ test("refresh rotates tokens while retaining the legacy refresh token when omitt
   const calls = []
   const registration = createWorkBuddyOAuthRegistration({ serverUrl: origin, domain: "codebuddy.invalid" }, {
     fetch: async (url, init) => {
-      calls.push({ url: String(url), authorization: new Headers(init.headers).get("authorization") })
+      const headers = new Headers(init.headers)
+      calls.push({
+        url: String(url),
+        authorization: headers.get("authorization"),
+        refreshToken: headers.get("x-refresh-token"),
+        refreshSource: headers.get("x-auth-refresh-source"),
+      })
       return responses.shift()
     },
   })
@@ -56,8 +62,9 @@ test("refresh rotates tokens while retaining the legacy refresh token when omitt
   assert.equal(second.access, "mock-next-access")
   assert.equal(second.refresh, "mock-next-refresh")
   assert.ok(calls.every((call) => call.url === `${origin}/v2/plugin/auth/token/refresh`))
-  assert.equal(calls[0].authorization, "Bearer mock-old-refresh")
-  assert.equal(calls[1].authorization, "Bearer mock-old-refresh")
+  assert.ok(calls.every((call) => call.authorization === null))
+  assert.ok(calls.every((call) => call.refreshToken === "mock-old-refresh"))
+  assert.ok(calls.every((call) => call.refreshSource === "plugin"))
 })
 
 test("existing legacy plugin or IOA registration prevents duplicate auth registration", async () => {

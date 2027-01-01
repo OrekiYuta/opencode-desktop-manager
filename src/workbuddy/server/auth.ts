@@ -164,7 +164,10 @@ export function createWorkBuddyOAuthRegistration(
         headers: {
           "Content-Type": "application/json",
           Accept: "application/json",
-          Authorization: `Bearer ${credential.refresh}`,
+          // The refresh endpoint reads the refresh token from X-Refresh-Token;
+          // Authorization: Bearer is reported as an empty refreshToken.
+          "X-Refresh-Token": credential.refresh,
+          "X-Auth-Refresh-Source": "plugin",
         },
         signal: AbortSignal.timeout(15_000),
       })
